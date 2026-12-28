@@ -1,0 +1,15 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.0.0
+Date: 2026-12-28
+  Major Features:
+    - Drive to this place: while you drive a car or tank, use Control + Alt + right-click on the
+      ground or on the map, and it drives there by itself.
+    - Call your vehicle: press Alt + V, and the last car or tank you used drives to you. If it can't get
+      to you, it comes as close as it can.
+  Features:
+    - Then drive to this place: use Shift + Control + Alt + right-click to add more places to a trip. The
+      vehicle plans the way to the next one while it drives.
+    - On long trips, it takes a longer way if that is clearly faster, for example on a road.
+    - You see right away that your vehicle heard you and looks for a way. The button on the shortcut bar
+      is lit until it arrives.
+    - Added a setting for each player to show the planned way on the ground and on the map.

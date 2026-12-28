@@ -1,0 +1,11 @@
+{
+  "name": "otto",
+  "version": "1.0.0",
+  "title": "Otto the Autopilot",
+  "author": "Tekin Ozbek",
+  "description": "Autopilot for cars and tanks. Summon your vehicle, or pick a place and let it drive you there.",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.1"
+  ]
+}

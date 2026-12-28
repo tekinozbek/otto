@@ -1,0 +1,9 @@
+{
+  "name": "otto-test",
+  "version": "0.0.1",
+  "title": "Otto test",
+  "author": "Tekin Ozbek",
+  "description": "Drives cars and tanks around things that are in the way. Not for play.",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1", "otto"]
+}

@@ -1,0 +1,505 @@
+-- Checks the autopilot: each case is a trip with something in the way, on its own strip of an empty
+-- surface, or on real ground. All run at the same time. Nothing may be damaged. A new headless map has
+-- no player, so this runs on one of the game's own menu saves, which has one. Results go to
+-- script-output/otto-test.txt and the log; the last line is "RESULT PASS" or
+-- "RESULT FAIL".
+
+local OUT = "otto-test.txt"
+local LIMIT = 4500
+local GAP = 60 -- between strips
+
+local lines, ok = {}, true
+local function say(s)
+  lines[#lines + 1] = s
+  log(s)
+  helpers.write_file(OUT, table.concat(lines, "\n") .. "\n")
+end
+local function check(good, what)
+  say((good and "PASS " or "FAIL ") .. what)
+  if not good then ok = false end
+end
+
+local s, p
+local order, rows = {}, 0
+local east, north, south = defines.direction.east, defines.direction.north, defines.direction.south
+local damaged = {}
+
+local function call(name, ...) return remote.call("otto-test-hook", name, ...) end
+local function vehicle(name, x, y, fuel)
+  local e = s.create_entity({ name = name, position = { x, y }, direction = east, force = "player" })
+  if fuel ~= false then e.insert({ name = "coal", count = 50 }) end
+  return e
+end
+local function build(name, x, y, direction, force)
+  return s.create_entity({ name = name, position = { x, y }, direction = direction, force = force or "player" })
+end
+local function near(e, x, y, r)
+  return e.valid and (e.position.x - x) ^ 2 + (e.position.y - y) ^ 2 <= r * r
+end
+
+-- A trip from x = -50 to x = 50. `want` is the expected result.
+local function case(name, want, setup, options)
+  options = options or {}
+  local y = rows * GAP - 780
+  if not options.from then rows = rows + 1 end
+  local c = { name = name, want = want, y = y, options = options }
+  order[#order + 1] = c
+  local from = options.from or { x = -50, y = y }
+  c.vehicle = vehicle(options.vehicle or "car", from.x, from.y, options.fuel)
+  if setup then setup(c, y) end
+end
+
+local function start(c)
+  if not c.options.own_start then call(c.options.call and "call" or "start", c.vehicle, c.options.target or { x = 50, y = c.y }, c.options.near) end
+end
+
+local function setup()
+  p = game.players[1]
+  s = game.create_surface("otto-test", { width = 2000, height = 2000 })
+  s.generate_with_lab_tiles = true
+  s.request_to_generate_chunks({ 0, 0 }, 26)
+  s.force_generate_chunk_requests()
+
+  case("close to enemies", "danger", function(c, y)
+    build("small-worm-turret", 0, y - 25, nil, "enemy").disabled_by_script = true
+    c.stays = true
+  end)
+  case("car on open ground", "arrived")
+  case("tank on open ground", "arrived", nil, { vehicle = "tank" })
+  case("around a wall", "arrived", function(_, y)
+    for i = -12, 12 do build("stone-wall", 0, y + i) end
+  end)
+  case("out of a tight spot in reverse", "arrived", function(_, y)
+    for i = -3, 3 do build("stone-wall", -47, y + i) end
+    for i = -56, -48 do build("stone-wall", i, y - 3) build("stone-wall", i, y + 3) end
+  end)
+  case("closed in by walls", "no-route", function(c, y)
+    for i = -5, 5 do
+      for _, w in pairs({ { -50 + i, y - 5 }, { -50 + i, y + 5 }, { -55, y + i }, { -45, y + i } }) do
+        if s.can_place_entity({ name = "stone-wall", position = w, force = "player" }) then
+          build("stone-wall", w[1], w[2])
+        end
+      end
+    end
+    c.stays = true
+  end)
+  case("through a gate", "arrived", function(c, y)
+    for i = -29, 29 do
+      local gate = i >= -2 and i <= 2
+      local e = build(gate and "gate" or "stone-wall", 0.5, y + i + 0.5, gate and north or nil)
+      if i == 0 then c.gate = e end
+    end
+    c.tick = function() if c.gate.is_opened() then c.opened = true end end
+    c.finish = function() check(c.opened, c.name .. ": the gate opened") end
+  end)
+  case("wall built in front of it", "arrived", function(c, y)
+    c.tick = function()
+      if not c.built and c.vehicle.valid and c.vehicle.position.x > -20 then
+        c.built = true
+        local x = c.vehicle.position.x + 14
+        for i = -5, 5 do build("stone-wall", x, y + i) end
+      end
+    end
+    c.finish = function() check(c.built, c.name .. ": the wall was built") end
+  end)
+  -- The same, but the wall appears at another moment in each of these, because the driver doesn't look at
+  -- all of the ground in every tick. They are far from the other strips.
+  for i = 0, 11 do
+    local y = i * GAP - 780
+    case("wall built in front of it, " .. i .. " ticks later", "arrived", function(c)
+      c.tick = function()
+        local v = c.vehicle
+        if c.built or not v.valid or v.position.x < 626 then return end
+        c.wait = (c.wait or i) - 1
+        if c.wait >= 0 then return end
+        c.built, c.speed, c.walls = true, v.speed, {}
+        local x = v.position.x + 14
+        for k = -5, 5 do c.walls[#c.walls + 1] = build("stone-wall", x, y + k) end
+      end
+      c.finish = function()
+        local whole = c.built and c.vehicle.health == c.vehicle.max_health
+        for _, w in pairs(c.walls or {}) do whole = whole and w.valid and w.health == w.max_health end
+        check(whole, string.format("%s: it didn't touch the wall (speed %.2f)", c.name, c.speed or 0))
+      end
+    end, { from = { x = 600, y = y }, target = { x = 700, y = y } })
+  end
+  case("person who crosses", "arrived", function(c, y)
+    c.person = build("character", 0, y - 14)
+    c.tick = function()
+      local x = c.vehicle.valid and c.vehicle.position.x or 0
+      if c.person.valid then
+        c.person.walking_state = { walking = x > -12 and c.person.position.y < y + 14, direction = south }
+      end
+    end
+    c.finish = function()
+      check(c.person.valid and c.person.health == c.person.max_health, c.name .. ": is not hurt")
+    end
+  end)
+  case("person who stands in the way", "arrived", function(c, y) c.person = build("character", 0, y) end)
+  case("called by someone who is in the way", "arrived", function(c, y)
+    -- It can't stop on the belts, so the only free place is behind the person.
+    c.person = build("character", 40, y)
+    for x = 20, 60 do build("stone-wall", x, y - 3) build("stone-wall", x, y + 3) end
+    for i = -2, 2 do build("stone-wall", 60, y + i) end
+    for x = 20, 38 do
+      for i = -2, 1 do build("transport-belt", x, y + i, east) end
+    end
+    c.options.target = { x = 40, y = y }
+    c.options.near = 3.7
+    c.finish = function()
+      check(c.person.valid and near(c.vehicle, 40, y, 8), c.name .. ": it stopped in front of them")
+    end
+  end)
+  case("across belts", "arrived", function(_, y)
+    for x = -4, 4, 2 do
+      for i = -25, 25 do build("express-transport-belt", x, y + i, x % 4 == 0 and north or south) end
+    end
+  end)
+  case("across rails with a train", "arrived", function(c, y)
+    for i = -28, 28, 2 do build("straight-rail", 1, y + i + 1, north) end
+    c.train = build("locomotive", 1, y - 22, south)
+    c.train.insert({ name = "nuclear-fuel", count = 1 })
+    c.tick = function(tick)
+      if not c.train.valid then c.early = true return end
+      -- Up and down the track without a break for a while.
+      local t = c.train.train
+      local pos = c.train.position.y - y
+      if tick < 900 or math.abs(pos) < 15 then
+        if pos > 15 then c.down = false elseif pos < -15 then c.down = true end
+        t.speed = (c.train.orientation == 0.5) == (c.down ~= false) and 0.4 or -0.4
+        if tick < 900 and c.vehicle.valid and c.vehicle.position.x > -1 then c.early = true end
+      else
+        t.speed = 0
+      end
+    end
+    c.finish = function() check(not c.early, c.name .. ": it waited") end
+  end)
+  for _, linked in pairs({ false, true }) do
+    -- A train waits at a station close by, and is taken away later. It matters only if its track goes to the crossing.
+    case("a train waits on " .. (linked and "the same" or "another") .. " track", "arrived", function(c, y)
+      local x = linked and 1 or 31
+      for i = -28, 28, 2 do build("straight-rail", 1, y + i + 1, north) end
+      if not linked then for i = 8, 28, 2 do build("straight-rail", x, y + i + 1, north) end end
+      build("train-stop", x + 2, y + 15, north).backer_name = c.name
+      c.train = build("locomotive", x, y + 19, north)
+      c.train.insert({ name = "coal", count = 5 })
+      local wait = { { type = "time", compare_type = "or", ticks = 999999 } }
+      c.train.train.schedule = { current = 1, records = { { station = c.name, wait_conditions = wait } } }
+      c.train.train.manual_mode = false
+      c.tick = function(tick)
+        if not c.train.valid then return end
+        if c.vehicle.position.x > -1 then c.crossed = true end
+        if tick == 1700 then c.train.destroy() end
+      end
+      c.finish = function() check((c.crossed or false) ~= linked, c.name .. (linked and ": it waited" or ": it didn't wait")) end
+    end)
+  end
+  case("person right in front of it", "arrived", function(_, y) build("character", -48.4, y) end)
+  case("person right behind it", "arrived", function(_, y) build("character", -51.6, y) end)
+  case("full speed on a straight road", "arrived", function(c, y)
+    local tiles = {}
+    for x = -60, 460 do
+      for dy = -8, 28 do tiles[#tiles + 1] = { name = "refined-concrete", position = { x, y + dy } } end
+    end
+    s.set_tiles(tiles, false)
+    c.options.target = { x = 450, y = y }
+    -- This one drives next to it with full throttle.
+    c.other = vehicle("car", -50, y + 20)
+    c.max, c.other_max, c.side, c.turned = 0, 0, 0, 0
+    c.tick = function()
+      local v, o = c.vehicle, c.other
+      o.riding_state = {
+        acceleration = o.position.x < 350 and defines.riding.acceleration.accelerating or defines.riding.acceleration.braking,
+        direction = defines.riding.direction.straight,
+      }
+      c.max, c.other_max = math.max(c.max, v.speed), math.max(c.other_max, o.speed)
+      c.side = math.max(c.side, math.abs(v.position.y - y))
+      -- How much it turns in total, in degrees. Nobody can see less than 0.2 degrees.
+      local turn = math.abs(v.orientation - (c.heading or v.orientation)) * 360
+      if turn > 0.2 then c.turned = c.turned + turn end
+      c.heading = v.orientation
+    end
+    c.finish = function()
+      check(near(c.vehicle, 450, y, 2), c.name .. ": it is at the destination")
+      check(c.max > c.other_max * 0.97, string.format("%s: %.2f, full throttle is %.2f", c.name, c.max, c.other_max))
+      check(c.side < 1 and c.turned < 5,
+        string.format("%s: straight (%.2f tiles to the side, turned %.2f degrees)", c.name, c.side, c.turned))
+    end
+  end)
+  -- Cut into parts, a straight route must not have a place where the car twitches. Far from the other strips.
+  for i, length in ipairs({ 200, 285, 310 }) do
+    local y = -760 + i * GAP
+    case("straight for " .. length .. " tiles", "arrived", function(c)
+      c.turned = 0
+      c.tick = function()
+        local o = c.vehicle.orientation
+        local turn = math.abs(o - (c.heading or o)) * 360
+        if turn > 0.2 then c.turned = c.turned + turn end
+        c.heading = o
+      end
+      c.finish = function()
+        check(c.turned < 2, string.format("%s: it doesn't twitch (turned %.2f degrees)", c.name, c.turned))
+      end
+    end, { from = { x = -800, y = y }, target = { x = -800 + length, y = y } })
+  end
+  -- Walls all around the player. The far side is 6 tiles closer to them, but it takes much longer to get there.
+  local function ring(y, x1, x2)
+    for x = x1, x2 do build("stone-wall", x, y - 12) build("stone-wall", x, y + 12) end
+    for i = -11, 11 do build("stone-wall", x1, y + i) build("stone-wall", x2, y + i) end
+  end
+  for _, name in pairs({ "car", "tank" }) do
+    case("called by someone it can't get to, " .. name, "arrived-close", function(c, y)
+      ring(y, 10, 34)
+      c.options.target, c.options.near = { x = 23, y = y }, 4
+      c.finish = function()
+        local at = c.vehicle.position
+        check(at.x > 3 and at.x < 10 and math.abs(at.y - y) < 8,
+          string.format("%s: it stops on the near side (%.1f, %.1f)", c.name, at.x, at.y - y))
+      end
+    end, { vehicle = name, call = true })
+  end
+  case("called by someone close to enemies", "arrived-close", function(c, y)
+    build("small-worm-turret", 60, y, nil, "enemy").disabled_by_script = true
+    c.options.target, c.options.near = { x = 50, y = y }, 4
+    c.finish = function()
+      local at = c.vehicle.position
+      check(at.x > -20 and not near(c.vehicle, 60, y, 45), string.format("%s: it stays away from them (%.1f)", c.name, at.x))
+    end
+  end, { call = true })
+  -- The worm is in the middle, so it has to go around it. This one is far from the other strips.
+  case("called from behind enemies", "arrived", function(c)
+    build("medium-worm-turret", -500, 0, nil, "enemy").disabled_by_script = true
+    c.closest = 999
+    c.tick = function()
+      local at = c.vehicle.position
+      c.closest = math.min(c.closest, math.sqrt((at.x + 500) ^ 2 + at.y ^ 2))
+    end
+    c.finish = function() check(c.closest > 50, string.format("%s: it stays away from them (%.1f)", c.name, c.closest)) end
+  end, { call = true, from = { x = -500, y = -120 }, target = { x = -500, y = 120 }, near = 4 })
+  case("called while it is closed in", "no-route", function(c, y)
+    ring(y, -58, -42)
+    c.options.target, c.options.near, c.stays = { x = 50, y = y }, 4, true
+  end, { call = true })
+  -- Three stops in a line, and then one behind it. The third one is closed in, so it is left out.
+  case("more stops", "arrived", function(c, y)
+    ring(y + 14, 20, 40)
+    c.options.target = { x = -10, y = y - 5 }
+    c.slowest = 9
+    c.tick = function(tick)
+      local unit = c.vehicle.unit_number
+      if tick == 6 then
+        for _, stop in ipairs({ { x = 15, y = y - 5 }, { x = 30, y = y + 14 }, { x = 50, y = y - 5 }, { x = -30, y = y - 8 } }) do
+          call("add_stop", unit, stop)
+        end
+      end
+      local now = call("progress", unit)
+      if not now then return end
+      if now.planned > 1 and now.stops == 5 then c.ahead = true end
+      if now.stops == 5 and now.state == "drive" then c.before = c.vehicle.position.x end
+      c.lines = math.max(c.lines or 0, now.lines)
+      local x = c.vehicle.position.x
+      if x > -20 and x < 5 and not c.passed then
+        c.slowest = math.min(c.slowest, c.vehicle.speed)
+        if x > 0 then c.passed = true end
+      end
+    end
+    c.finish = function()
+      check(c.ahead, c.name .. ": it planned the next one on the way to the first")
+      check(c.slowest > 0.1, string.format("%s: it didn't stop at the first one (%.2f)", c.name, c.slowest))
+      check(near(c.vehicle, -30, y - 8, 2), c.name .. ": it is at the last one")
+      if c.want_lines then check(c.lines > 0, c.name .. ": the way is drawn") end
+    end
+    c.want_lines = pcall(function() settings.get_player_settings(p)["otto-show-path"] = { value = true } end)
+  end)
+  -- Sand is slow. The straight way is shorter, but there is a road next to it.
+  case("a longer way on a road", "arrived", function(c, y)
+    local tiles = {}
+    for x = -80, 430 do
+      for dy = -26, 26 do
+        tiles[#tiles + 1] = { name = dy > 12 and dy < 23 and "refined-concrete" or "sand-1", position = { x, y + dy } }
+      end
+    end
+    s.set_tiles(tiles)
+    c.options.target = { x = 400, y = y }
+    c.on, c.all = 0, 0
+    c.tick = function()
+      local at = c.vehicle.position
+      if at.x > 0 and at.x < 350 then
+        c.all = c.all + 1
+        if at.y - y > 12 and at.y - y < 23 then c.on = c.on + 1 end
+      end
+    end
+    c.finish = function()
+      check(near(c.vehicle, 400, y, 2), c.name .. ": it is at the destination")
+      check(c.on > c.all * 0.7, string.format("%s: it used the road (%d of %d ticks)", c.name, c.on, c.all))
+    end
+  end)
+  -- The train goes up and down without a break, and the car has to cross three times.
+  case("stops on both sides of the rails", "arrived", function(c, y)
+    for i = -28, 28, 2 do build("straight-rail", 1, y + i + 1, north) end
+    c.train = build("locomotive", 1, y - 22, south)
+    c.train.insert({ name = "nuclear-fuel", count = 1 })
+    c.options.target = { x = 9, y = y }
+    c.tick = function(tick)
+      if tick == 6 then
+        for _, stop in ipairs({ { x = -9, y = y + 4 }, { x = 30, y = y } }) do call("add_stop", c.vehicle.unit_number, stop) end
+      end
+      if not c.train.valid then return end
+      local pos = c.train.position.y - y
+      if pos > 20 then c.down = false elseif pos < -20 then c.down = true end
+      -- Now and then it stays at one end for a while, so that the car can cross.
+      if math.abs(pos) > 20 and tick % 600 > 300 then c.train.train.speed = 0 return end
+      c.train.train.speed = (c.train.orientation == 0.5) == (c.down ~= false) and 0.3 or -0.3
+    end
+    c.finish = function() check(near(c.vehicle, 30, y, 2), c.name .. ": it is at the last one") end
+  end)
+  -- Real ground, with trees, rocks, cliffs and water.
+  local lab = s
+  local ground = game.planets.nauvis.prototype.map_gen_settings
+  ground.seed, ground.width, ground.height = 4242424, 640, 640
+  s = game.create_surface("otto-nature", ground)
+  s.request_to_generate_chunks({ 0, 0 }, 10)
+  s.force_generate_chunk_requests()
+  for _, e in pairs(s.find_entities_filtered({ force = "enemy" })) do e.destroy() end
+  local places = {}
+  for i, p in ipairs({ { -200, -150 }, { 150, -200 }, { 200, 150 }, { -100, 200 }, { 0, 0 }, { -220, 60 } }) do
+    places[i] = s.find_non_colliding_position("tank", p, 60, 0.5)
+  end
+  for i, from in ipairs(places) do
+    local to = places[i % #places + 1]
+    case("real ground, trip " .. i, "arrived", function(c)
+      c.options.target = to
+      c.way, c.last = 0, from
+      c.tick = function()
+        local at = c.vehicle.position
+        c.way, c.last = c.way + math.sqrt((at.x - c.last.x) ^ 2 + (at.y - c.last.y) ^ 2), at
+      end
+      c.finish = function()
+        check(near(c.vehicle, to.x, to.y, 10), c.name .. ": it is at the destination")
+        local direct = math.sqrt((from.x - to.x) ^ 2 + (from.y - to.y) ^ 2)
+        check(c.way < direct * 1.6, string.format("%s: %.0f tiles for a distance of %.0f", c.name, c.way, direct))
+      end
+    end, { vehicle = i % 3 == 0 and "tank" or "car", from = from })
+  end
+  s = lab
+  case("no fuel", "stuck", nil, { fuel = false })
+  case("called by the player", "arrived", function(c, y)
+    p.teleport({ 30, y }, s)
+    if not p.character then
+      p.set_controller({ type = defines.controllers.character, character = build("character", 30, y) })
+    end
+    c.options.own_start = true
+    c.finish = function()
+      local d = math.sqrt((c.vehicle.position.x - 30) ^ 2 + (c.vehicle.position.y - y) ^ 2)
+      check(d > 1.5 and d < 7, c.name .. string.format(": it stops next to the player (%.1f tiles)", d))
+    end
+  end)
+end
+
+-- After the others: the same player gets in, is driven somewhere, and takes over.
+local function player_steps(tick)
+  local c = order[#order]
+  if tick == 10 then
+    call("summon", p.index)
+    check(p.is_shortcut_toggled("otto-summon"), "the button is lit when it is called")
+  elseif tick == 100 then
+    -- Calling again calls it off. The car that someone else drove last stays where it is.
+    call("summon", p.index)
+    check(call("result", c.vehicle.unit_number) == "cancelled", "calling again calls it off")
+    check(not p.is_shortcut_toggled("otto-summon"), "then the button is not lit")
+    call("drove", 99, c.vehicle)
+    call("clear", c.vehicle.unit_number)
+  elseif tick == 101 then
+    call("summon", p.index)
+    check(not call("busy", c.vehicle.unit_number), "it doesn't take the car of another player")
+    call("summon", p.index)
+    call("drove", 99, nil)
+    call("drove", p.index, c.vehicle)
+    call("clear", c.vehicle.unit_number)
+    c.free = true
+    call("summon", p.index)
+  elseif c.done and not c.phase and s.count_entities_filtered({ name = "car", position = p.position, radius = 8 }) > 0 then
+    c.phase, c.at = 1, tick
+    c.vehicle.set_driver(p)
+    call("drive_to", p.index, { x = -50, y = c.y })
+    call("clear", c.vehicle.unit_number)
+  elseif c.phase == 1 and call("result", c.vehicle.unit_number) then
+    c.phase = 2
+    check(call("result", c.vehicle.unit_number) == "arrived" and near(c.vehicle, -50, c.y, 2),
+      "drives with the player inside")
+    check(p.character ~= nil and c.vehicle.get_driver() ~= nil, "the player is still in the car")
+    call("clear", c.vehicle.unit_number)
+    call("drive_to", p.index, { x = 50, y = c.y })
+  elseif c.phase == 2 and c.vehicle.speed > 0.2 then
+    c.phase = 3
+    call("take_over", p.index)
+    check(call("result", c.vehicle.unit_number) == "taken", "a driving key ends the trip")
+    call("clear", c.vehicle.unit_number)
+    call("drive_to", p.index, { x = 50, y = c.y })
+    c.at = tick
+  elseif c.phase == 3 and tick > c.at + 200 and c.vehicle.speed > 0.2 then
+    c.phase, c.at = 4, tick
+    c.vehicle.set_driver(nil)
+  elseif c.phase == 4 and tick > c.at + 120 then
+    c.phase = 5
+    check(c.vehicle.speed == 0, "it stops when the driver gets out")
+    p.teleport({ -80, c.y + 20 })
+    c.at = tick
+    call("clear", c.vehicle.unit_number)
+    call("summon", p.index)
+  elseif c.phase == 5 and tick > c.at + 60 and math.abs(c.vehicle.speed) > 0.05 then
+    c.vehicle.set_driver(p)
+    c.phase, c.at = 6, tick
+  elseif c.phase == 6 and tick > c.at + 2 then
+    c.phase = 7
+    check(call("result", c.vehicle.unit_number) == "ended", "getting in ends the trip")
+    return true
+  end
+  return c.phase == 7
+end
+
+script.on_event(defines.events.on_entity_damaged, function(e)
+  damaged[#damaged + 1] = e.entity.name .. " at y = " .. math.floor(e.entity.position.y)
+end)
+
+local first, finished
+script.on_event(defines.events.on_tick, function(e)
+  if finished then return end
+  first = first or e.tick
+  local tick = e.tick - first
+  local good, err = pcall(function()
+    if tick == 1 then setup() end
+    if tick < 5 then return end
+    local open = 0
+    for _, c in ipairs(order) do
+      if tick == 5 then start(c) end
+      if c.tick and not c.done then c.tick(tick) end
+      local result = c.vehicle.valid and call("result", c.vehicle.unit_number)
+      if c == order[#order] and not c.free then result = nil end
+      if result and not c.done then
+        c.done = true
+        check(result == c.want, c.name .. ": " .. result .. (result == c.want and "" or ", want " .. c.want)
+          .. " after " .. tick .. " ticks")
+        if c.want == "arrived" and not c.options.own_start and not c.options.target then
+          check(near(c.vehicle, 50, c.y, 2), c.name .. ": it is at the destination")
+        end
+        if c.stays then check(near(c.vehicle, -50, c.y, 0.1), c.name .. ": it did not move") end
+        if c.finish then c.finish() end
+      end
+      if not c.done then open = open + 1 end
+    end
+    local player_done = player_steps(tick)
+    if (open == 0 and player_done) or tick > LIMIT then
+      finished = true
+      for _, c in ipairs(order) do if not c.done then check(false, c.name .. ": no result") end end
+      check(player_done, "all steps with the player are done")
+      check(#damaged == 0, "nothing was damaged" .. (damaged[1] and " (" .. table.concat(damaged, ", ") .. ")" or ""))
+      say(ok and "RESULT PASS" or "RESULT FAIL")
+    end
+  end)
+  if not good then
+    finished = true
+    check(false, "error: " .. tostring(err))
+    say("RESULT FAIL")
+  end
+end)
