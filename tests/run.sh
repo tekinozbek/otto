@@ -19,7 +19,8 @@ cp -r "$repo" "$work/mods/otto" && rm -rf "$work/mods/otto/.git" "$work/mods/ott
 # No script can press a key, so the test copy gets a way for the harness to start trips and see how
 # they end.
 cat >> "$work/mods/otto/control.lua" <<'LUA'
-local otto, results = require("otto"), {}
+local otto, results, exported = require("otto"), {}, nil
+require("record").saved = function(data) exported = data end
 otto.ended = function(trip, message)
   if trip.vehicle.valid then results[trip.vehicle.unit_number] = message or "ended" end
 end
@@ -37,6 +38,13 @@ remote.add_interface("otto-test-hook", {
   progress = function(unit)
     local trip = storage.trips[unit]
     if trip then return { stops = #trip.stops, planned = #trip.ends, lines = #(trip.lines or {}), state = trip.state } end
+  end,
+  export = function(player) exported = nil otto.export(game.get_player(player)) end,
+  -- What the last file has in it.
+  exported = function()
+    if not exported then return end
+    local r = exported
+    return { called = r.called, driven = #r.driven, routes = #r.routes, chunks = #r.ground.chunks, last = r.log[#r.log][2] }
   end,
   -- As if this player had driven this vehicle last.
   drove = function(player, vehicle) storage.last[player] = vehicle end,

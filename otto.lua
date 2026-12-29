@@ -19,6 +19,7 @@ local driver = require("driver")
 local closest = require("closest")
 local faster = require("faster")
 local show = require("show")
+local record = require("record")
 local otto = {}
 
 local SEARCH_PER_TICK = 72 -- shared by all trips
@@ -84,6 +85,8 @@ local function stop(unit, message, leave)
   sign(trip, false)
   light(trip, false)
   show.clear(trip)
+  record.log(trip, "end", message or "stopped")
+  trip.record = nil
   if otto.ended then otto.ended(trip, message) end -- for the tests
   if trip.vehicle.valid and not leave then
     -- Keep braking after the trip. A player who gets in takes over from this.
@@ -160,6 +163,7 @@ end
 -- Searches for a route along this path.
 local function follow(trip, job, path)
   show.guide(trip, path)
+  record.guide(trip, path)
   job.path, job.at = path, 1
   -- How long the path is from each of its points to its end.
   local left = { [#path] = 0 }
@@ -334,6 +338,7 @@ local function give_up(unit, trip, job, reason)
   local back = not last or last == #trip.route
   if not back and driver.extend(trip, {}, last) == true then
     back = true
+    record.route(trip, last)
   end
   if not back and #stops == #ends + 1 then return stop_later(unit, trip, reason) end
   tell(trip, "skipped")
@@ -360,6 +365,7 @@ end
 local function next_try(unit, trip, job)
   if job.search then job.steps = job.steps - job.search.done end
   job.search = nil
+  record.log(trip, "failed", job.danger and "danger" or job.state)
   if job.close and job.going then
     -- The ways to the other places start where the vehicle was before. So it has to look again from here.
     if job.closests < MAX_CLOSEST then return find_closest(trip, job) end
@@ -441,6 +447,7 @@ function otto.start(vehicle, target, near, player)
   storage.trips[unit] = trip
   driver.brake(vehicle)
   trip.state = "wait" -- it has to stand still before a route can start here
+  record.start(trip)
   sign(trip, true)
   show.route(trip)
   return trip
@@ -518,6 +525,7 @@ local function use_route(trip, job)
     trip.state = "drive"
     sign(trip, false)
   end
+  record.route(trip, from)
   if not job.going then
     job.going = true
     local place, goal = trip.place or trip.target, job.goal
@@ -592,6 +600,7 @@ local function work(unit, trip, job, share)
 end
 
 local function on_tick()
+  record.work()
   if not next(storage.trips) then return end
   local share = 0
   for _, trip in pairs(storage.trips) do
@@ -614,6 +623,7 @@ local function on_tick()
           if #trip.ends == #trip.stops then stop(unit, trip.place and "arrived-close" or "arrived")
           elseif trip.failed then stop(unit, trip.failed) end
         elseif result == "blocked" then
+          record.log(trip, "blocked", who and who.valid and who.name or trip.why)
           if who and who.valid then
             local extra = trip.map.extra
             extra[#extra + 1] = map.to_box(who.bounding_box)
@@ -633,6 +643,7 @@ local function on_tick()
       end
       -- The trip can be over by now.
       if storage.trips[unit] == trip then
+        record.tick(trip)
         if trip.job then work(unit, trip, trip.job, share)
         elseif trip.state == "drive" and #trip.ends < #trip.stops and not trip.failed then plan_ahead(unit, trip) end
       end
@@ -712,6 +723,7 @@ function otto.add_stop(trip, position)
     trip.failed, trip.stops[#trip.stops] = nil, nil
     if #trip.stops == 0 then trip.target, trip.replans, trip.nearest = { x = position.x, y = position.y }, 0, nil end
   end
+  record.log(trip, "stop", { position.x, position.y })
   trip.stops[#trip.stops + 1] = { x = position.x, y = position.y }
   show.route(trip)
 end
@@ -773,6 +785,15 @@ script.on_event(defines.events.on_player_driving_changed_state, function(event)
   end
 end)
 script.on_event(defines.events.on_script_path_request_finished, on_path)
+
+-- Starts to save the last trip of the player to a file.
+function otto.export(player)
+  if not record.export(player.index) then player.print({ "otto.no-trip" }) end
+end
+script.on_event(defines.events.on_player_removed, function(event) record.forget(event.player_index) end)
+commands.add_command("otto-export", { "otto.export-help" }, function(event)
+  if event.player_index then otto.export(game.get_player(event.player_index)) end
+end)
 
 script.on_event(defines.events.on_tick, on_tick)
 script.on_init(function()

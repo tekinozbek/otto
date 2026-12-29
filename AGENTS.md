@@ -42,6 +42,7 @@ A Factorio mod that drives cars and tanks to a place the player picks, or to the
 - `driver.lua`: drives the route, and brakes for whatever is in the way.
 - `faster.lua`: on long trips, looks for a longer way that is faster, like a road.
 - `closest.lua`: finds the best place to stop when the vehicle can't get to the player who called it.
+- `record.lua`: remembers the last trip of each player, and saves it to a file for `/otto-export`.
 - `show.lua`: draws the routes for players who turned that on.
 
 A vehicle must never hit anything or anyone. When it isn't sure, it stops or refuses the trip.

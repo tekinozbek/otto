@@ -497,9 +497,12 @@ local function player_steps(tick)
       "drives with the player inside")
     check(p.character ~= nil and c.vehicle.get_driver() ~= nil, "the player is still in the car")
     call("clear", c.vehicle.unit_number)
+    call("export", p.index)
     call("drive_to", p.index, { x = 50, y = c.y })
   elseif c.phase == 2 and c.vehicle.speed > 0.2 then
     c.phase = 3
+    local saved = call("exported")
+    check(saved and not saved.called and saved.driven > 0 and saved.routes > 0 and saved.chunks > 0, "saves the last trip to a file")
     call("take_over", p.index)
     check(call("result", c.vehicle.unit_number) == "taken", "a driving key ends the trip")
     call("clear", c.vehicle.unit_number)
@@ -516,14 +519,19 @@ local function player_steps(tick)
     call("clear", c.vehicle.unit_number)
     call("summon", p.index)
   elseif c.phase == 5 and tick > c.at + 60 and math.abs(c.vehicle.speed) > 0.05 then
+    call("export", p.index)
     c.vehicle.set_driver(p)
     c.phase, c.at = 6, tick
   elseif c.phase == 6 and tick > c.at + 2 then
     c.phase = 7
     check(call("result", c.vehicle.unit_number) == "ended", "getting in ends the trip")
+  elseif c.phase == 7 and tick > c.at + 60 then
+    c.phase = 8
+    local saved = call("exported")
+    check(saved and saved.called and saved.driven > 0 and saved.last == "end", "saves the trip of a called car")
     return true
   end
-  return c.phase == 7
+  return c.phase == 8
 end
 
 script.on_event(defines.events.on_entity_damaged, function(e)

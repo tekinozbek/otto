@@ -29,6 +29,7 @@ EXTRA[#EXTRA + 1] = "gate"
 local ENEMY_RANGE = 52 -- the biggest worm reaches 48 tiles
 local DANGER_AREA = 16 -- size of the squares to look for enemies in
 local DANGER = { "unit-spawner", "turret", "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret" }
+map.EXTRA, map.DANGER = EXTRA, DANGER
 
 local floor, sqrt, abs, max, min = math.floor, math.sqrt, math.abs, math.max, math.min
 

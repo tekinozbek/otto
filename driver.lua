@@ -563,6 +563,7 @@ function driver.drive(trip)
     if free <= stop + 0.3 + speed * 2 then must_stop = true
     else target = min(target, speed_before(physics, 0, free - speed * 2)) end
   end
+  trip.why = must_stop and (why or "person") or nil -- for the record of the trip
   -- Steer, also while it brakes: point along the route, and a bit towards it if it is off to the side.
   local w = turn_rate(physics, v)
   local q = route[p.stop and at or at + 1]

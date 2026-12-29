@@ -44,6 +44,13 @@ It is fast on straight roads and careful everywhere else:
 - It can't start while it stands on a fast belt, because the belt moves it away from its route.
 - It needs fuel, and it can only use land that you have already explored.
 
+## If something goes wrong
+
+Type `/otto-export` in the chat. This saves your last trip and the ground around it to a file in the
+`script-output/otto` folder, next to your saves folder. Add that file when you report a problem. It also
+works while the vehicle is still on its way. Do it soon after the trip, because the file shows the ground
+as it is at that moment.
+
 ## Before you remove the mod
 
 Wait until all trips have ended, and then save. If you remove the mod while a vehicle is on its way, that
