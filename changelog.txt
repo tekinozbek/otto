@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.2
+Date: 2026-12-29
+  Changes:
+    - Vehicles find faster ways. They go around trees, walls and other narrow places if that is faster,
+      even if the way is a bit longer.
+    - Planning looks at how long it takes a vehicle to get fast again after a slow place.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.1
 Date: 2026-12-29
   Features:
