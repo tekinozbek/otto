@@ -108,20 +108,23 @@ local function points_of(c)
   local x1 = c.x + c.s1 * r * (cos(a0) - cos(h))
   local y1 = c.y + c.s1 * r * (sin(a0) - sin(h))
   local x2, y2 = x1 + sin(h) * c.l, y1 - cos(h) * c.l
+  local before = a0
   for i = 1, n - 1 do
     local d = i * step
-    local p = { dir = 1, turn = 0 }
+    local p = { dir = 1 }
     if d < first then
       p.a = a0 + c.s1 * d / r
       p.x, p.y = c.x + c.s1 * r * (cos(a0) - cos(p.a)), c.y + c.s1 * r * (sin(a0) - sin(p.a))
-      p.turn = c.s1 / r
     elseif d < second then
       p.a, p.x, p.y = h, x1 + sin(h) * (d - first), y1 - cos(h) * (d - first)
     else
       p.a = h + c.s2 * (d - second) / r
       p.x, p.y = x2 + c.s2 * r * (cos(h) - cos(p.a)), y2 + c.s2 * r * (sin(h) - sin(p.a))
-      p.turn = c.s2 / r
     end
+    -- Where a bend starts or ends between two points, this is less than in the rest of the bend.
+    p.turn = ((p.a - before + math.pi) % TAU - math.pi) / step
+    if abs(p.turn) < 0.0001 then p.turn = 0 end
+    before = p.a
     points[i] = p
   end
   return points
