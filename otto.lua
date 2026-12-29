@@ -23,7 +23,7 @@ local record = require("record")
 local otto = {}
 
 local SEARCH_PER_TICK = 72 -- shared by all trips
-local SMOOTH_PER_TICK = 250
+local SMOOTH_PER_TICK = 400
 local CLOSEST_PER_TICK = 200
 local FASTER_PER_TICK = 300
 local PIECE, LATER = 100, 200 -- tiles of the rough way to plan before it starts, and at a time after that
@@ -225,7 +225,7 @@ local function start_smooth(trip, job)
     points[#points + 1] = { x = p.x, y = p.y, a = p.a, dir = p.dir, turn = p.turn }
   end
   driver.update_power(trip.physics, trip.vehicle)
-  job.smooth = smooth.new(trip.map, trip.shape, trip.physics, points, job.fast)
+  job.smooth = smooth.new(trip.map, trip.shape, trip.physics, points, job.join and true)
   job.state, job.smoothed = "smooth", 0
 end
 
@@ -374,7 +374,7 @@ local function next_try(unit, trip, job)
   if job.short and job.steps >= 500 then
     -- The faster way didn't work out, so try the short one.
     local path = job.short
-    job.short, job.fast = nil, nil
+    job.short = nil
     return follow(trip, job, path)
   end
   if job.raced then
@@ -572,7 +572,7 @@ local function work(unit, trip, job, share)
     if path ~= nil then
       local short = job.short
       job.faster = nil
-      if path then job.fast = true else job.short = nil end
+      if not path then job.short = nil end
       follow(trip, job, path or short)
     end
   elseif job.state == "cut" then
@@ -586,9 +586,9 @@ local function work(unit, trip, job, share)
       next_try(unit, trip, job)
     end
   elseif job.state == "smooth" then
-    if not job.smoothed then
+    if not job.smoothed or job.smooth.version ~= smooth.VERSION then
       -- This is from a save with an older version.
-      job.smooth, job.smoothed = smooth.new(trip.map, trip.shape, trip.physics, job.smooth.route, job.fast), 0
+      job.smooth, job.smoothed = smooth.new(trip.map, trip.shape, trip.physics, job.smooth.route, job.join and true), 0
     end
     local route = smooth.run(job.smooth, math.max(math.floor(SMOOTH_PER_TICK / share), 10))
     job.smoothed = job.smoothed + 1 / share

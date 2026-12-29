@@ -402,6 +402,22 @@ local function setup()
       check(c.on > c.all * 0.7, string.format("%s: it used the road (%d of %d ticks)", c.name, c.on, c.all))
     end
   end)
+  -- Trees stand along the way, with small gaps between them. It is faster to go around them.
+  case("open ground next to trees", "arrived", function(c, y)
+    for x = 0, 200, 40 do
+      for _, dy in pairs({ -1.3, 1.3 }) do build("tree-01", x, y + dy, nil, "neutral") end
+    end
+    c.options.target = { x = 250, y = y }
+    c.slowest = 9
+    c.tick = function()
+      local x = c.vehicle.position.x
+      if x > 40 and x < 200 then c.slowest = math.min(c.slowest, c.vehicle.speed) end
+    end
+    c.finish = function()
+      check(near(c.vehicle, 250, y, 2), c.name .. ": it is at the destination")
+      check(c.slowest > 0.4, string.format("%s: it stays fast (%.2f)", c.name, c.slowest))
+    end
+  end)
   -- The train goes up and down without a break, and the car has to cross three times.
   case("stops on both sides of the rails", "arrived", function(c, y)
     for i = -28, 28, 2 do build("straight-rail", 1, y + i + 1, north) end

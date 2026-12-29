@@ -1,12 +1,14 @@
 -- Makes a planned route straight and fast. The planner's route is safe, but it wiggles, because it is
--- made of short moves. This cuts it short again and again: it picks two places on the route and tries
--- to join them with a bend, a straight line and another bend. It keeps the new part if the vehicle
--- fits and gets there sooner. It starts with the whole route and goes on with shorter and shorter
--- parts, so the route always stays one that the vehicle can drive.
+-- made of short moves. This changes it again and again: it picks two places on the route and tries
+-- to join them with a bend, a straight line and another bend. Where the route is narrow, it also tries
+-- to go through a place to the side, where there may be more space. It keeps the new part if the vehicle
+-- fits and gets there sooner, even if that way is longer. It starts with the whole route and goes on
+-- with shorter and shorter parts, so the route always stays one that the vehicle can drive.
 local map = require("map")
 local planner = require("planner")
 local smooth = {}
 
+smooth.VERSION = 2 -- goes up when a save from before can't go on with its work here
 local STEP = 0.5 -- tiles between two points of a route
 local ROUNDS = 2
 local SHORTEST = 12 -- points in the shortest part to try
@@ -46,20 +48,22 @@ function smooth.pace(m, shape, physics, x, y, space)
   return t
 end
 
--- Ticks for one point of a route. `p.extra` is the part of it for rails and belts.
+-- Ticks for one point of a route. `p.extra` is the part of it for rails and belts, `p.ground` the highest
+-- speed on this ground, and `p.top` the highest speed at this point.
 local function time_at(s, p)
-  p.ground = s.roads and smooth.top_on(s.physics, map.friction(s.map, p.x, p.y)) or s.physics.top
-  local t = STEP / min(smooth.limit(s.physics, p.turn, p.space, p.dir), p.ground)
+  p.ground = smooth.top_on(s.physics, map.friction(s.map, p.x, p.y))
+  p.top = min(smooth.limit(s.physics, p.turn, p.space, p.dir), p.ground)
+  local t = STEP / p.top
   p.extra = 0
   if map.near_rail(s.map, p.x, p.y, s.shape.around + 0.4) then p.extra = RAIL_TIME end
   if map.near_belt(s.map, p.x, p.y, s.shape.r) then p.extra = p.extra + BELT_TIME end
   return t + p.extra
 end
 
--- With `roads`, it also counts how fast the ground is. Then it doesn't cut the way short where that would
--- take the vehicle off a road.
-function smooth.new(m, shape, physics, route, roads)
-  local s = { map = m, shape = shape, physics = physics, route = route, roads = roads, round = 1, at = 1, size = #route - 1 }
+-- With `moving`, the vehicle is already driving when it gets to the start of this route.
+function smooth.new(m, shape, physics, route, moving)
+  local s = { map = m, shape = shape, physics = physics, route = route, round = 1, at = 1, size = #route - 1,
+    version = smooth.VERSION, moving = moving }
   s.radii = {}
   for _, v in ipairs({ physics.top, physics.top * 0.5, 0.12 }) do
     s.radii[#s.radii + 1] = max(radius(physics, v), 2.6)
@@ -133,6 +137,77 @@ local function points_of(c)
   return points
 end
 
+local BEFORE, AFTER = 80, 160 -- points around a part that its speed depends on
+local TIMED = 40 -- timing this many points takes as long as one step
+
+-- How long the route takes from a bit before the point i to a bit after the point j, with `points` between
+-- them, or with the ones that are there now. A slow place costs much more than the time spent in it,
+-- because it takes the vehicle long to get fast again.
+local function drive_time(s, i, j, points)
+  local route, physics = s.route, s.physics
+  local list, n = {}, 0
+  for k = max(i - BEFORE, 1), i do n = n + 1 list[n] = route[k] end
+  if points then for k = 1, #points do n = n + 1 list[n] = points[k] end
+  else for k = i + 1, j - 1 do n = n + 1 list[n] = route[k] end end
+  for k = j, min(j + AFTER, #route) do n = n + 1 list[n] = route[k] end
+  local v, dir = {}, list[n].dir
+  local next = j + AFTER >= #route and 0.04 or list[n].top
+  v[n] = next
+  for k = n - 1, 1, -1 do
+    local p = list[k]
+    next = p.dir ~= dir and 0.04 or min(p.top, sqrt(next * next + physics.brake * 0.7 * STEP / max(next, 0.05)))
+    v[k], dir = next, p.dir
+  end
+  local u = i <= BEFORE + 1 and not s.moving and 0.05 or v[1]
+  local time, extra = 0, 0
+  for k = 1, n do
+    local p = list[k]
+    -- On this ground, the power and the friction are equal at the speed p.ground.
+    local gain = physics.power * STEP / u * (1 - (u / p.ground) ^ 2)
+    u = max(min(sqrt(max(u * u + gain, 0)), v[k]), 0.03)
+    time, extra = time + STEP / u, extra + p.extra
+  end
+  return time + extra
+end
+
+local ASIDE = { 1.5, 3, 5, 8, 12 } -- how far to the side of the route to look for more space
+local LONGEST = 320 -- points in the longest part to do that for
+
+-- The shortest way to join two places with this radius.
+local function best_join(p, a1, q, a2, r)
+  local list = {}
+  join(list, p, a1, q, a2, r, math.huge)
+  local best
+  for _, c in ipairs(list) do if not best or c.length < best.length then best = c end end
+  return best
+end
+
+-- Ways from p to q through a place to the side of the narrowest point between them.
+local function add_aside(s, list, i, j, top)
+  local route = s.route
+  local p, q, slow = route[i], route[j], nil
+  for k = i + 1, j - 1 do
+    if route[k].space < 1.45 and (not slow or route[k].space < slow.space) then slow = route[k] end
+  end
+  if not slow then return end
+  local a = math.atan2(q.x - p.x, p.y - q.y)
+  for _, r in ipairs({ s.radii[1], s.radii[2] }) do
+    for _, d in ipairs(ASIDE) do
+      for side = -1, 1, 2 do
+        local m = { x = slow.x + cos(a) * d * side, y = slow.y + sin(a) * d * side }
+        local c, c2 = best_join(p, p.a, m, a, r), best_join(m, a, q, q.a, r)
+        if c and c2 then
+          c.second, c.via = c2, m
+          m.a, m.dir, m.turn = a, 1, c.s2 * min(c.b2 / STEP, 1 / r)
+          local v = min(smooth.limit(s.physics, 1 / r, 9, 1), top)
+          c.time = (c.l + c2.l) / top + (c.b1 + c.b2 + c2.b1 + c2.b2) * r / v
+          list[#list + 1] = c
+        end
+      end
+    end
+  end
+end
+
 -- Sets up the next part of the route to try. False if all are done.
 local function next_part(s)
   while true do
@@ -173,13 +248,21 @@ local function next_part(s)
           local v = min(smooth.limit(s.physics, 1 / c.r, 9, 1), top)
           c.time = c.l / top + (c.b1 + c.b2) * c.r / v
         end
+        if j - i <= LONGEST then add_aside(s, list, i, j, top) end
         table.sort(list, function(a, b)
           if a.time ~= b.time then return a.time < b.time end
           if a.r ~= b.r then return a.r < b.r end
           if a.s1 ~= b.s1 then return a.s1 < b.s1 end
+          if a.length ~= b.length then return a.length < b.length end
           return a.s2 < b.s2
         end)
-        s.i, s.j, s.time, s.list, s.next = i, j, time, list, 1
+        s.before = drive_time(s, i, j)
+        s.cost = (j - i + BEFORE + AFTER) / TIMED
+        -- No new part can take less than this around it, so it is too slow if it takes longer than the rest.
+        local around = 0
+        for k = max(i - BEFORE, 1), i do around = around + route[k].time end
+        for k = j, min(j + AFTER, n) do around = around + route[k].time end
+        s.i, s.j, s.time, s.list, s.next = i, j, max(s.before - around, time), list, 1
         return true
       end
     end
@@ -194,7 +277,7 @@ function smooth.run(s, budget)
   while budget > 0 do
     if not s.list then
       if not next_part(s) then return s.route end
-      budget = budget - 5
+      budget = budget - 5 - s.cost
     end
     if not s.points then
       local c = s.list[s.next]
@@ -202,7 +285,13 @@ function smooth.run(s, budget)
         s.list = nil
       else
         s.next = s.next + 1
-        s.points, s.turn, s.k, s.sum, s.end_a = points_of(c), 1, 1, 0, c.h + c.s2 * c.b2
+        s.points, s.turn, s.k, s.sum = points_of(c), 1, 1, 0
+        if c.second then
+          s.points[#s.points + 1] = c.via
+          c = c.second
+          for _, p in ipairs(points_of(c)) do s.points[#s.points + 1] = p end
+        end
+        s.end_a = c.h + c.s2 * c.b2
         s.end_turn = c.s2 * min(c.b2 / STEP, 1 / c.r)
       end
       budget = budget - 3
@@ -227,7 +316,9 @@ function smooth.run(s, budget)
           -- Every eighth point is enough to see that the ground is too slow there.
           if s.turn < 8 and s.sum * 8 / s.turn > s.time * (1 + 0.2 / s.turn) then s.points = nil end
           s.k, s.turn = 1, s.turn + 1
-          if s.turn > 8 then
+          if s.turn > 8 and drive_time(s, s.i, s.j, points) >= s.before * 0.998 then
+            s.points, budget = nil, budget - s.cost
+          elseif s.turn > 8 then
             -- It fits, and it is faster.
             local route, new = s.route, {}
             for k = 1, s.i do new[k] = route[k] end
@@ -235,7 +326,11 @@ function smooth.run(s, budget)
             for k = s.j, #route do new[#new + 1] = route[k] end
             local last = new[s.i + #points + 1]
             last.a, last.turn = s.end_a, s.end_turn
-            if s.i == 1 then new[1].dir, new[1].turn = 1, 0 end
+            last.time = time_at(s, last)
+            if s.i == 1 then
+              new[1].dir, new[1].turn = 1, 0
+              new[1].time = time_at(s, new[1])
+            end
             s.route, s.points, s.list = new, nil, nil
           end
         end

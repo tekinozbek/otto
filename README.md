@@ -31,6 +31,8 @@ It is fast on straight roads and careful everywhere else:
 - If you call it and it can't get to you, it comes as close as it can. It takes a place that is a bit
   farther away if it gets there much sooner.
 - If it can't get to one of the places you picked, it leaves that one out and goes on to the next.
+- It keeps away from trees and walls where a slightly longer way is faster. In narrow places it has to slow
+  down, and it takes a while to get fast again.
 - It picks long straight lines and wide bends where it can. On straight lines it drives as fast as your
   vehicle and its fuel allow. It slows down in bends, in narrow places and near players.
 - It stops for players, other vehicles, and things that are built in front of it. Then it waits or
