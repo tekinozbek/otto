@@ -1,4 +1,19 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.1
+Date: 2026-12-29
+  Features:
+    - Vehicles start long trips sooner. They plan the first part of the way, start to drive, and plan the
+      rest on the way. If there is no safe way to go on, they stop at a free place and tell you.
+    - Added the chat command /otto-export. It saves your last trip and the ground around it to a file, which
+      you can add when you report a problem.
+  Changes:
+    - New thumbnail.
+  Bugfixes:
+    - Fixed that vehicles sometimes found no way out where trees stand close together.
+    - Fixed that looking for a way could take up to a minute if there was only a narrow one.
+    - Fixed that planning took very long on some ways across rails.
+    - Fixed small twitches where a bend starts or ends.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2026-12-28
   Major Features:
