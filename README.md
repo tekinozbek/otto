@@ -23,7 +23,9 @@ settings > Per player. Green is fast, red is slow and blue is reverse.
 
 It is fast on straight roads and careful everywhere else:
 
-- It plans the whole way first. If there is no safe way, it stays where it is and tells you why.
+- It looks for a way first. If there is none, it stays where it is and tells you why.
+- It plans a long way in pieces, so it can start sooner and plan the rest while it drives. If it then
+  finds no safe way to go on, it stops at a free place on the way and tells you.
 - On long trips with roads around, it looks for the fastest way, not the shortest. It takes a longer way
   if that is clearly faster.
 - If you call it and it can't get to you, it comes as close as it can. It takes a place that is a bit

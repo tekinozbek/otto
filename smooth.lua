@@ -11,6 +11,7 @@ local STEP = 0.5 -- tiles between two points of a route
 local ROUNDS = 2
 local SHORTEST = 12 -- points in the shortest part to try
 local RAIL_TIME, BELT_TIME = 4, 1 -- extra ticks for each point on rails and belts
+local CROSSING = 60 -- extra ticks for a usual way across rails
 local TAU = 2 * math.pi
 local sin, cos, abs, sqrt, min, max, floor = math.sin, math.cos, math.abs, math.sqrt, math.min, math.max, math.floor
 
@@ -45,12 +46,14 @@ function smooth.pace(m, shape, physics, x, y, space)
   return t
 end
 
+-- Ticks for one point of a route. `p.extra` is the part of it for rails and belts.
 local function time_at(s, p)
   p.ground = s.roads and smooth.top_on(s.physics, map.friction(s.map, p.x, p.y)) or s.physics.top
   local t = STEP / min(smooth.limit(s.physics, p.turn, p.space, p.dir), p.ground)
-  if map.near_rail(s.map, p.x, p.y, s.shape.around + 0.4) then t = t + RAIL_TIME end
-  if map.near_belt(s.map, p.x, p.y, s.shape.r) then t = t + BELT_TIME end
-  return t
+  p.extra = 0
+  if map.near_rail(s.map, p.x, p.y, s.shape.around + 0.4) then p.extra = RAIL_TIME end
+  if map.near_belt(s.map, p.x, p.y, s.shape.r) then p.extra = p.extra + BELT_TIME end
+  return t + p.extra
 end
 
 -- With `roads`, it also counts how fast the ground is. Then it doesn't cut the way short where that would
@@ -151,11 +154,15 @@ local function next_part(s)
     local p, q = route[i], route[j]
     if (p.dir > 0 or i == 1) and q.dir > 0 and j - i > 3 then
       -- It assumes that the ground on the new part is about as fast as on this one.
-      local time, top = 0, 0
-      for k = i + 1, j - 1 do time, top = time + route[k].time, top + route[k].ground end
+      local time, extra, top = 0, 0, 0
+      for k = i + 1, j - 1 do
+        time, extra, top = time + route[k].time, extra + route[k].extra, top + route[k].ground
+      end
       top = top / (j - i - 1)
       local direct = sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)
-      if time > (direct - STEP) / top * 1.01 + 0.5 then
+      -- A straight part that just crosses rails or belts can't get much better. It would take long to try.
+      local plain = extra < max(CROSSING, time / 3) and time - extra or time
+      if plain > (direct - STEP) / top * 1.01 + 0.5 then
         local list = {}
         for _, r in ipairs(s.radii) do
           join(list, p, p.a, q, q.a, r, time * top)

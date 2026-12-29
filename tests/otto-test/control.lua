@@ -242,6 +242,74 @@ local function setup()
       end
     end, { from = { x = -800, y = y }, target = { x = -800 + length, y = y } })
   end
+  -- Long trips are planned in pieces, while the car drives. Far from the other strips.
+  local RAILS_AT = { -679, -479, -277 }
+  -- The game's pathfinder finds a way between the two cars, but the planner doesn't.
+  local function narrow_ring(x, y)
+    for k = -8, 8 do
+      for _, w in pairs({ { x + k, y - 9 }, { x + k, y + 9 }, { x + 9, y + k }, math.abs(k) > 3 and { x - 9, y + k } or nil }) do
+        build("stone-wall", w[1], w[2])
+      end
+    end
+    for _, k in pairs({ -2.075, 2.075 }) do build("car", x - 8.5, y + 0.5 + k, north) end
+  end
+  for i, closed in ipairs({ false, true }) do
+    local y = -560 + i * 80
+    case(closed and "the end of a long way is too narrow" or "a long way gets blocked", closed and "no-route" or "arrived", function(c)
+      -- The pieces would end about here, but it must not stop on rails.
+      for _, x in pairs(RAILS_AT) do
+        for k = -12, 12, 2 do build("straight-rail", x, y + k + 1, north) end
+      end
+      if closed then narrow_ring(-180, y) end
+      c.tick = function()
+        local now = call("progress", c.vehicle.unit_number)
+        if not now or now.state ~= "drive" then return end
+        if not c.built then
+          c.built, c.early = true, now.planned == 0
+          if not closed then
+            for k = -25, 25 do build("stone-wall", -400, y + k) end
+          end
+        end
+      end
+      c.finish = function()
+        local at = c.vehicle.position
+        check(c.early, c.name .. ": it started before all of the way was planned")
+        if closed then
+          local free = c.vehicle.speed == 0 and at.x > -690 and at.x < -195
+          for _, x in pairs(RAILS_AT) do free = free and math.abs(at.x - x) > 3 end
+          check(free, string.format("%s: it stopped at a free place on the way (%.1f)", c.name, at.x))
+        else
+          check(near(c.vehicle, -180, y, 2), c.name .. ": it is at the destination")
+        end
+      end
+    end, { from = { x = -780, y = y }, target = { x = -180, y = y } })
+  end
+  -- It has planned a part of the way to the second stop when it finds out that it can't get there.
+  case("the last stop is left out", "arrived", function(c)
+    narrow_ring(-180, -320)
+    c.tick = function(tick)
+      if tick == 6 then call("add_stop", c.vehicle.unit_number, { x = -180, y = -320 }) end
+    end
+    c.finish = function() check(near(c.vehicle, -400, -320, 2), c.name .. ": it is at the first one") end
+  end, { from = { x = -780, y = -320 }, target = { x = -400, y = -320 } })
+  -- It passes the first stop, and then a wall is built in front of it.
+  case("blocked after the first stop", "arrived", function(c)
+    c.back, c.far = 0, -999
+    c.tick = function(tick)
+      if tick == 6 then call("add_stop", c.vehicle.unit_number, { x = -180, y = -240 }) end
+      local x = c.vehicle.position.x
+      if not c.built and x > -590 then
+        c.built = true
+        for k = -20, 20 do build("stone-wall", -550, -240 + k) end
+      end
+      c.far = math.max(c.far, x)
+      c.back = math.max(c.back, c.far - x)
+    end
+    c.finish = function()
+      check(near(c.vehicle, -180, -240, 2), c.name .. ": it is at the last one")
+      check(c.back < 15, string.format("%s: it didn't go back (%.1f tiles)", c.name, c.back))
+    end
+  end, { from = { x = -780, y = -240 }, target = { x = -600, y = -240 } })
   -- Walls all around the player. The far side is 6 tiles closer to them, but it takes much longer to get there.
   local function ring(y, x1, x2)
     for x = x1, x2 do build("stone-wall", x, y - 12) build("stone-wall", x, y + 12) end

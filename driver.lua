@@ -158,15 +158,29 @@ function driver.prepare(trip, route)
   end
 end
 
--- Adds another route to the end of this one, also while the vehicle is driving. It starts exactly where
--- this one ends, so the vehicle doesn't have to stop there. Returns false if it has to wait: while the
--- vehicle is crossing rails, the crossing must not get longer.
-function driver.extend(trip, more)
+-- How many route points ahead of the vehicle have to stay as they are, so that it can always brake for
+-- what comes after them.
+function driver.fixed(trip)
+  local physics, speed = trip.physics, abs(trip.vehicle.speed)
+  local list = stop_list(physics.brake * 0.7, physics.friction)
+  return math.ceil((look_up(list.v, list.d, speed) + LOOK_AHEAD + speed * (MAX_AGE + SPREAD)) * 2) + 2
+end
+
+-- Adds another route to this one, also while the vehicle is driving. It starts exactly at the point `from`
+-- of this route (or at its end), and replaces what comes after that, so the vehicle doesn't have to stop
+-- there. Returns false if it has to wait: while the vehicle is crossing rails, the crossing must not get
+-- longer. Returns "late" if the vehicle is too close to that point by now.
+function driver.extend(trip, more, from)
   if trip.crossing then return false end
   local route = trip.route
-  local n = #route
+  from = from or #route
+  if from < #route then
+    if from < trip.at + driver.fixed(trip) then return "late" end
+    for i = #route, from + 1, -1 do route[i] = nil end
+    trip.wall, trip.look = nil, nil
+  end
   for i = 2, #more do route[#route + 1] = more[i] end
-  add_limits(trip, n + 1)
+  add_limits(trip, from + 1)
   trip.still = 0
   return true
 end
