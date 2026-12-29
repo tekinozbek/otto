@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # In-game test: runs a separate headless copy of Factorio with its own config and write-data
 # folder (so it doesn't touch your saves or a running game), loads this mod and the otto-test
-# harness on one of the game's own menu saves, which has a player, and prints the harness's results.
+# harness on player.zip, an empty map that has a player, and prints the harness's results.
 #   bash tests/run.sh [path/to/factorio.exe]      (SPACE_AGE=1 to also load Space Age)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(dirname "$here")"
 exe="${1:-/c/Program Files (x86)/Steam/steamapps/common/Factorio/bin/x64/factorio.exe}"
+# Headless Factorio has no sound, and doesn't know this option.
+audio=--disable-audio; [[ "$exe" == *.exe ]] || audio=
 work="${TMPDIR:-/tmp}/otto-test-${SPACE_AGE:-0}"
 rm -rf "$work" && mkdir -p "$work/mods" "$work/data"
 win() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
@@ -57,9 +59,9 @@ cat > "$work/mods/mod-list.json" <<JSON
 {"name":"recycler","enabled":true},
 {"name":"elevated-rails","enabled":$sa},{"name":"space-age","enabled":$sa},{"name":"otto","enabled":true},{"name":"otto-test","enabled":true}]}
 JSON
-save="$(dirname "$exe")/../../data/base/menu-simulations/menu-simulation-lab.zip"
+save="$here/player.zip"
 "$exe" --config "$(win "$work/config.ini")" --mod-directory "$(win "$work/mods")" --benchmark "$(win "$save")" \
-  --benchmark-ticks 5000 --disable-audio > "$work/bench.log" 2>&1 || true
+  --benchmark-ticks 5000 $audio > "$work/bench.log" 2>&1 || true
 
 out="$work/data/script-output/otto-test.txt"
 if [ -f "$out" ]; then cat "$out"; else echo "no results; see $work/bench.log"; tail -40 "$work/bench.log"; fi

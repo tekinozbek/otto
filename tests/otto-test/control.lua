@@ -1,6 +1,6 @@
 -- Checks the autopilot: each case is a trip with something in the way, on its own strip of an empty
 -- surface, or on real ground. All run at the same time. Nothing may be damaged. A new headless map has
--- no player, so this runs on one of the game's own menu saves, which has one. Results go to
+-- no player, so this runs on tests/player.zip, an empty map that has one. Results go to
 -- script-output/otto-test.txt and the log; the last line is "RESULT PASS" or
 -- "RESULT FAIL".
 

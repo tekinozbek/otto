@@ -1,4 +1,5 @@
 *.zip
+!/tests/player.zip
 .vscode/
 .idea/
 *.bak
