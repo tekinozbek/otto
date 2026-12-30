@@ -1,4 +1,15 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.3
+Date: 2026-12-30
+  Changes:
+    - If another player takes the wheel during a trip, it is their trip from then on. They get the
+      messages, and see the planned way if they turned that on.
+  Bugfixes:
+    - Fixed that players who turned on "Show the planned way" also saw the ways of other players'
+      vehicles.
+    - Fixed that the thin white line of the rough way disappeared when a player changed that setting,
+      or when you added a place to the trip.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.2
 Date: 2026-12-29
   Changes:
