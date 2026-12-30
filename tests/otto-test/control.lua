@@ -33,6 +33,12 @@ end
 local function build(name, x, y, direction, force)
   return s.create_entity({ name = name, position = { x, y }, direction = direction, force = force or "player" })
 end
+-- Checks that only the player sees the lines of this trip.
+local function check_seen(e, what)
+  local now = call("progress", e.unit_number)
+  check(now and now.lines > 0 and now.seen == "player " .. p.index,
+    string.format("%s (%d lines, seen by: %s)", what, now and now.lines or 0, now and now.seen or "no trip"))
+end
 local function near(e, x, y, r)
   return e.valid and (e.position.x - x) ^ 2 + (e.position.y - y) ^ 2 <= r * r
 end
@@ -55,6 +61,7 @@ end
 
 local function setup()
   p = game.players[1]
+  call("show_path", p.index, true)
   s = game.create_surface("otto-test", { width = 2000, height = 2000 })
   s.generate_with_lab_tiles = true
   s.request_to_generate_chunks({ 0, 0 }, 26)
@@ -375,9 +382,9 @@ local function setup()
       check(c.ahead, c.name .. ": it planned the next one on the way to the first")
       check(c.slowest > 0.1, string.format("%s: it didn't stop at the first one (%.2f)", c.name, c.slowest))
       check(near(c.vehicle, -30, y - 8, 2), c.name .. ": it is at the last one")
-      if c.want_lines then check(c.lines > 0, c.name .. ": the way is drawn") end
+      -- The player wants to see the way, but this is not a trip of theirs.
+      check(c.lines == 0, c.name .. ": the way of someone else is not drawn")
     end
-    c.want_lines = pcall(function() settings.get_player_settings(p)["otto-show-path"] = { value = true } end)
   end)
   -- Sand is slow. The straight way is shorter, but there is a road next to it.
   case("a longer way on a road", "arrived", function(c, y)
@@ -517,6 +524,8 @@ local function player_steps(tick)
     call("drive_to", p.index, { x = 50, y = c.y })
   elseif c.phase == 2 and c.vehicle.speed > 0.2 then
     c.phase = 3
+    check_seen(c.vehicle, "only the player sees the way of their own trip")
+    call("show_path", p.index, false)
     local saved = call("exported")
     check(saved and not saved.called and saved.driven > 0 and saved.routes > 0 and saved.chunks > 0, "saves the last trip to a file")
     call("take_over", p.index)
@@ -526,6 +535,7 @@ local function player_steps(tick)
     c.at = tick
   elseif c.phase == 3 and tick > c.at + 200 and c.vehicle.speed > 0.2 then
     c.phase, c.at = 4, tick
+    check(call("progress", c.vehicle.unit_number).lines == 0, "the player doesn't see it with the setting off")
     c.vehicle.set_driver(nil)
   elseif c.phase == 4 and tick > c.at + 120 then
     c.phase = 5
@@ -545,9 +555,35 @@ local function player_steps(tick)
     c.phase = 8
     local saved = call("exported")
     check(saved and saved.called and saved.driven > 0 and saved.last == "end", "saves the trip of a called car")
-    return true
+    -- Now someone else starts a trip, and then the player takes the wheel while a passenger stays inside.
+    c.vehicle.set_driver(nil)
+    c.vehicle.set_passenger(build("character", p.position.x, p.position.y + 3))
+    call("show_path", p.index, true)
+    call("clear", c.vehicle.unit_number)
+    call("start", c.vehicle, { x = 150, y = c.y })
+    p.teleport({ -80, c.y + 20 }) -- out of its way
+  elseif c.phase == 8 then
+    local unit = c.vehicle.unit_number
+    local now = call("progress", unit)
+    if not now or now.state ~= "drive" or now.planned < now.stops then return end
+    c.phase, c.at = 9, tick
+    check(call("progress", unit).lines == 0, "the player doesn't see the way of a trip that someone else started")
+    c.vehicle.set_driver(p)
+  elseif c.phase == 9 and tick > c.at + 2 then
+    c.phase, c.at = 10, tick
+    local unit = c.vehicle.unit_number
+    check_seen(c.vehicle, "a new driver sees the way")
+    check(call("same_trip", 0, p.index), "it is the last trip of the old and the new driver")
+    call("take_over", p.index)
+    check(call("said", p.index) == "taken", "a new driver gets the messages")
+    call("export", p.index)
+    call("drive_to", p.index, { x = 150, y = c.y })
+  elseif c.phase == 10 and tick > c.at + 60 then
+    c.phase = 11
+    local saved = call("exported")
+    check(saved and not saved.called and saved.driven > 0 and saved.last == "end", "a new driver can save the trip")
   end
-  return c.phase == 8
+  return c.phase == 11
 end
 
 script.on_event(defines.events.on_entity_damaged, function(e)

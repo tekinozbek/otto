@@ -1,4 +1,5 @@
--- Draws the routes for players who turned that on in the mod settings, on the ground and on the map.
+-- Draws the route of a trip for the player it belongs to, if they turned that on in the mod settings, on
+-- the ground and on the map. Nobody else sees it.
 -- Red is slow and green is fast, blue is reverse. A thin white line is the rough way that the planner
 -- is working on. The lines are kept in the trip, so that they can be removed again.
 local show = {}
@@ -7,16 +8,11 @@ local WHITE = { 0.7, 0.7, 0.7, 0.7 }
 local BLUE = { 0.3, 0.6, 1 }
 local LEVELS = 5 -- different colors between red and green
 
--- The players who want to see the routes of this force, or nil if there are none. An empty list would
--- show the lines to everyone.
-local function viewers(force)
-  local list = {}
-  for _, player in pairs(game.players) do
-    if player.force == force and settings.get_player_settings(player)["otto-show-path"].value then
-      list[#list + 1] = player
-    end
-  end
-  return #list > 0 and list or nil
+-- The player who sees the lines of this trip, as a list for the game. It is nil if nobody does: an empty
+-- list would show the lines to everyone.
+local function viewers(trip)
+  local player = trip.player and game.get_player(trip.player)
+  if player and settings.get_player_settings(player)["otto-show-path"].value then return { player } end
 end
 
 local function remove(list)
@@ -44,7 +40,7 @@ end
 function show.guide(trip, path)
   remove(trip.guide_lines)
   trip.guide_lines = nil
-  local players = viewers(trip.map.force)
+  local players = viewers(trip)
   if not players then return end
   local list, last = {}, nil
   for i, p in ipairs(path) do
@@ -61,7 +57,7 @@ end
 -- The route from here on, and the places it goes to.
 function show.route(trip)
   show.clear(trip)
-  local players = viewers(trip.map.force)
+  local players = viewers(trip)
   if not players then return end
   local list = {}
   for _, place in ipairs(trip.stops) do

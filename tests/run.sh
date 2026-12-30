@@ -22,6 +22,8 @@ cp -r "$repo" "$work/mods/otto" && rm -rf "$work/mods/otto/.git" "$work/mods/ott
 # they end.
 cat >> "$work/mods/otto/control.lua" <<'LUA'
 local otto, results, exported = require("otto"), {}, nil
+local said = {}
+otto.said = function(player, message) said[player.index] = message end
 require("record").saved = function(data) exported = data end
 otto.ended = function(trip, message)
   if trip.vehicle.valid then results[trip.vehicle.unit_number] = message or "ended" end
@@ -36,10 +38,21 @@ remote.add_interface("otto-test-hook", {
   busy = function(unit) return storage.trips[unit] ~= nil end,
   call = function(vehicle, target, near) otto.start(vehicle, target, near).called = true end,
   add_stop = function(unit, target) otto.add_stop(storage.trips[unit], target) end,
-  -- How many stops it still has, how many of them are planned, and how many lines are drawn.
+  -- How many stops it still has, how many of them are planned, how many lines are drawn, and who sees them.
   progress = function(unit)
     local trip = storage.trips[unit]
-    if trip then return { stops = #trip.stops, planned = #trip.ends, lines = #(trip.lines or {}), state = trip.state } end
+    if not trip then return end
+    local lines, seen, by = 0, {}, {}
+    for _, list in pairs({ trip.lines or {}, trip.guide_lines or {} }) do
+      for _, object in pairs(list) do
+        lines = lines + 1
+        local players = object.players or {}
+        if #players == 0 then seen.everyone = true end
+        for _, player in pairs(players) do seen["player " .. (type(player) == "number" and player or player.index)] = true end
+      end
+    end
+    for name in pairs(seen) do by[#by + 1] = name end
+    return { stops = #trip.stops, planned = #trip.ends, lines = lines, seen = table.concat(by, ", "), state = trip.state }
   end,
   export = function(player) exported = nil otto.export(game.get_player(player)) end,
   -- What the last file has in it.
@@ -48,6 +61,12 @@ remote.add_interface("otto-test-hook", {
     local r = exported
     return { called = r.called, driven = #r.driven, routes = #r.routes, chunks = #r.ground.chunks, last = r.log[#r.log][2] }
   end,
+  -- Only the mod itself can change its settings.
+  show_path = function(player, on) settings.get_player_settings(player)["otto-show-path"] = { value = on } end,
+  -- The last message that this player got.
+  said = function(player) return said[player] end,
+  -- If the last trip of these two is the same one. It is 0 for trips that no player started.
+  same_trip = function(a, b) return storage.records[a] ~= nil and storage.records[a] == storage.records[b] end,
   -- As if this player had driven this vehicle last.
   drove = function(player, vehicle) storage.last[player] = vehicle end,
 })

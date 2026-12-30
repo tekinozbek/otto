@@ -43,6 +43,7 @@ local CALL_RANGE = 500 -- how far to look for an empty vehicle
 
 local function say(player, message, vehicle, extra)
   player.print({ "otto." .. message, vehicle and vehicle.valid and vehicle.localised_name or "", extra })
+  if otto.said then otto.said(player, message) end -- for the tests
 end
 
 local function tell(trip, message)
@@ -60,6 +61,17 @@ local function sign(trip, on)
       color = { 1, 1, 1 }, scale = 1.5, alignment = "center", players = { trip.player },
     })
   end
+end
+
+-- If another player has the wheel now, it is their trip from here on.
+local function hand_over(trip)
+  local who = trip.vehicle.get_driver()
+  local player = who and (who.is_player() and who or who.player)
+  if not player or player.index == trip.player then return end
+  trip.player = player.index
+  record.share(trip)
+  if trip.sign then sign(trip, true) end
+  show.route(trip)
 end
 
 -- The button on the shortcut bar is lit while a vehicle is on its way to the player.
@@ -616,6 +628,7 @@ local function on_tick()
       -- Someone got in, and has the wheel now. Or the driver got out, and then it stops.
       stop(unit, nil, not trip.driven)
     else
+      if trip.driven then hand_over(trip) end
       if trip.state == "drive" then
         local result, who = driver.drive(trip)
         if result == "arrived" then

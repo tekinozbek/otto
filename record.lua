@@ -72,6 +72,11 @@ function record.start(trip)
   trip.record = r
 end
 
+-- Another player has the trip now. It is the last trip of both, so both can save it.
+function record.share(trip)
+  if trip.record then storage.records[trip.player] = trip.record end
+end
+
 -- A rough way that the planner starts from.
 function record.guide(trip, path)
   local r = trip.record

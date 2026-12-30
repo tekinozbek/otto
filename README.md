@@ -10,7 +10,8 @@ you when you call it.
   player drove last. The button is lit while your vehicle looks for a way and drives. Press the key again
   to call it off.
 - **Drive to this place** (Ctrl+Alt+right-click on the ground or on the map): the vehicle you are driving
-  goes there. Press a driving key to take over at any time.
+  goes there. Press a driving key to take over at any time. If another player takes the wheel on the way,
+  it is their trip from then on. They get the messages, and see the planned way if they turned that on.
 - **Then drive to this place** (Shift+Ctrl+Alt+right-click): adds another place to the trip. The vehicle
   plans the way there while it drives, so most of the time it doesn't have to stop in between.
 
