@@ -33,13 +33,13 @@ end
 function show.clear(trip)
   remove(trip.lines)
   remove(trip.guide_lines)
-  trip.lines, trip.guide_lines = nil, nil
+  trip.lines, trip.guide_lines, trip.guide = nil, nil, nil
 end
 
 -- The rough way, a list of positions like the ones from the game's pathfinder.
 function show.guide(trip, path)
   remove(trip.guide_lines)
-  trip.guide_lines = nil
+  trip.guide_lines, trip.guide = nil, path
   local players = viewers(trip)
   if not players then return end
   local list, last = {}, nil
@@ -86,6 +86,13 @@ function show.route(trip)
     end
   end
   trip.lines = list
+end
+
+-- Draws the same again, for example for another player. A new route removes the rough way, this keeps it.
+function show.again(trip)
+  local guide = trip.guide
+  show.route(trip)
+  if guide then show.guide(trip, guide) end
 end
 
 return show

@@ -71,7 +71,7 @@ local function hand_over(trip)
   trip.player = player.index
   record.share(trip)
   if trip.sign then sign(trip, true) end
-  show.route(trip)
+  show.again(trip)
 end
 
 -- The button on the shortcut bar is lit while a vehicle is on its way to the player.
@@ -738,7 +738,7 @@ function otto.add_stop(trip, position)
   end
   record.log(trip, "stop", { position.x, position.y })
   trip.stops[#trip.stops + 1] = { x = position.x, y = position.y }
-  show.route(trip)
+  show.again(trip)
 end
 
 function otto.drive_next(player, position)
@@ -762,7 +762,7 @@ script.on_event("otto-drive-next", function(event)
 end)
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   if event.setting ~= "otto-show-path" then return end
-  for _, trip in pairs(storage.trips) do show.route(trip) end
+  for _, trip in pairs(storage.trips) do show.again(trip) end
 end)
 
 -- A driving key gives the wheel back to the player.

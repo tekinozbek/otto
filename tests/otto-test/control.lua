@@ -525,6 +525,12 @@ local function player_steps(tick)
   elseif c.phase == 2 and c.vehicle.speed > 0.2 then
     c.phase = 3
     check_seen(c.vehicle, "only the player sees the way of their own trip")
+    local unit = c.vehicle.unit_number
+    call("guide", unit, { { position = { x = -50, y = c.y } }, { position = { x = 50, y = c.y } } })
+    call("setting_changed")
+    check(call("progress", unit).rough > 0, "the rough way stays when someone changes the setting")
+    call("add_stop", unit, { x = 40, y = c.y })
+    check(call("progress", unit).rough > 0, "the rough way stays when there is a new stop")
     call("show_path", p.index, false)
     local saved = call("exported")
     check(saved and not saved.called and saved.driven > 0 and saved.routes > 0 and saved.chunks > 0, "saves the last trip to a file")
@@ -565,14 +571,18 @@ local function player_steps(tick)
   elseif c.phase == 8 then
     local unit = c.vehicle.unit_number
     local now = call("progress", unit)
+    -- Not while it still plans, because a new route removes the rough way.
     if not now or now.state ~= "drive" or now.planned < now.stops then return end
     c.phase, c.at = 9, tick
+    call("guide", unit, { { position = { x = -50, y = c.y } }, { position = { x = 50, y = c.y } } })
     check(call("progress", unit).lines == 0, "the player doesn't see the way of a trip that someone else started")
     c.vehicle.set_driver(p)
   elseif c.phase == 9 and tick > c.at + 2 then
     c.phase, c.at = 10, tick
     local unit = c.vehicle.unit_number
     check_seen(c.vehicle, "a new driver sees the way")
+    local now = call("progress", unit)
+    check(now and now.rough > 0, "a new driver sees the rough way too")
     check(call("same_trip", 0, p.index), "it is the last trip of the old and the new driver")
     call("take_over", p.index)
     check(call("said", p.index) == "taken", "a new driver gets the messages")

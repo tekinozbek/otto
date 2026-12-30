@@ -21,7 +21,7 @@ cp -r "$repo" "$work/mods/otto" && rm -rf "$work/mods/otto/.git" "$work/mods/ott
 # No script can press a key, so the test copy gets a way for the harness to start trips and see how
 # they end.
 cat >> "$work/mods/otto/control.lua" <<'LUA'
-local otto, results, exported = require("otto"), {}, nil
+local otto, show, results, exported = require("otto"), require("show"), {}, nil
 local said = {}
 otto.said = function(player, message) said[player.index] = message end
 require("record").saved = function(data) exported = data end
@@ -52,7 +52,8 @@ remote.add_interface("otto-test-hook", {
       end
     end
     for name in pairs(seen) do by[#by + 1] = name end
-    return { stops = #trip.stops, planned = #trip.ends, lines = lines, seen = table.concat(by, ", "), state = trip.state }
+    return { stops = #trip.stops, planned = #trip.ends, lines = lines, rough = #(trip.guide_lines or {}),
+      seen = table.concat(by, ", "), state = trip.state }
   end,
   export = function(player) exported = nil otto.export(game.get_player(player)) end,
   -- What the last file has in it.
@@ -63,6 +64,12 @@ remote.add_interface("otto-test-hook", {
   end,
   -- Only the mod itself can change its settings.
   show_path = function(player, on) settings.get_player_settings(player)["otto-show-path"] = { value = on } end,
+  -- Draws a rough way, as if the planner had just found it.
+  guide = function(unit, path) show.guide(storage.trips[unit], path) end,
+  -- As if a player had just changed the setting.
+  setting_changed = function()
+    script.get_event_handler(defines.events.on_runtime_mod_setting_changed)({ setting = "otto-show-path" })
+  end,
   -- The last message that this player got.
   said = function(player) return said[player] end,
   -- If the last trip of these two is the same one. It is 0 for trips that no player started.
