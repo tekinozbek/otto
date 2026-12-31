@@ -62,7 +62,17 @@ remote.add_interface("otto-test-hook", {
   exported = function()
     if not exported then return end
     local r = exported
-    return { called = r.called, driven = #r.driven, routes = #r.routes, chunks = #r.ground.chunks, last = r.log[#r.log][2] }
+    -- If it has the ground under all of the rough ways and routes.
+    local chunks, covered = {}, true
+    for _, chunk in pairs(r.ground.chunks) do chunks[chunk.x .. "," .. chunk.y] = true end
+    for size, list in pairs({ [2] = r.guides, [7] = r.routes }) do
+      for _, part in pairs(list) do
+        for i = 1, #part.points, size do
+          covered = covered and chunks[math.floor(part.points[i] / 32) .. "," .. math.floor(part.points[i + 1] / 32)] or false
+        end
+      end
+    end
+    return { called = r.called, driven = #r.driven, routes = #r.routes, chunks = #r.ground.chunks, covered = covered, last = r.log[#r.log][2] }
   end,
   -- Only the mod itself can change its settings.
   show_path = function(player, on) settings.get_player_settings(player)["otto-show-path"] = { value = on } end,

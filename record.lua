@@ -227,21 +227,22 @@ local function read_chunk(job, chunk)
   local area = { { x, y }, { x + 32, y + 32 } }
   for _, e in pairs(surface.find_entities_filtered({ area = area, collision_mask = r.layers })) do add_thing(job, e) end
   for _, e in pairs(surface.find_entities_filtered({ area = area, type = map.EXTRA })) do add_thing(job, e) end
-end
-
--- Enemies that are farther away matter too.
-local function read_enemies(job)
-  local r = job.record
-  local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
-  for _, chunk in ipairs(job.chunks) do
-    local x, y = chunk.x * 32, chunk.y * 32
-    x1, y1, x2, y2 = math.min(x1, x), math.min(y1, y), math.max(x2, x + 32), math.max(y2, y + 32)
-  end
-  for _, e in pairs(r.surface.find_entities_filtered({
-    area = { { x1 - DANGER_AROUND, y1 - DANGER_AROUND }, { x2 + DANGER_AROUND, y2 + DANGER_AROUND } }, type = map.DANGER,
+  -- Enemies that are farther away matter too.
+  for _, e in pairs(surface.find_entities_filtered({
+    area = { { x - DANGER_AROUND, y - DANGER_AROUND }, { x + 32 + DANGER_AROUND, y + 32 + DANGER_AROUND } }, type = map.DANGER,
   })) do
     if r.force.is_enemy(e.force) then add_thing(job, e) end
   end
+end
+
+-- The trip can go on while its ground is read. Adds the ground that is new since then. False if there is none.
+local function add_chunks(job)
+  local known, count = {}, #job.chunks
+  for _, chunk in ipairs(job.chunks) do known[chunk.x .. "," .. chunk.y] = true end
+  for _, chunk in ipairs(chunks_of(job.record)) do
+    if not known[chunk.x .. "," .. chunk.y] then job.chunks[#job.chunks + 1] = chunk end
+  end
+  return #job.chunks > count
 end
 
 local function write(job)
@@ -293,9 +294,8 @@ function record.work()
   elseif job.chunks[job.at] then
     read_chunk(job, job.chunks[job.at])
     job.at = job.at + 1
-  else
+  elseif not add_chunks(job) then
     storage.exports[index] = nil
-    read_enemies(job)
     write(job)
   end
 end
