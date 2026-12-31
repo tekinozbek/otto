@@ -27,6 +27,7 @@ for _, t in pairs(BELTS) do EXTRA[#EXTRA + 1] = t end
 EXTRA[#EXTRA + 1] = "gate"
 
 local ENEMY_RANGE = 52 -- the biggest worm reaches 48 tiles
+local ROUTE_RANGE = 50 -- how far a route stays away from them
 local DANGER_AREA = 16 -- size of the squares to look for enemies in
 local DANGER = { "unit-spawner", "turret", "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret" }
 map.EXTRA, map.DANGER = EXTRA, DANGER
@@ -36,7 +37,7 @@ local floor, sqrt, abs, max, min = math.floor, math.sqrt, math.abs, math.max, ma
 function map.new(vehicle)
   return {
     surface = vehicle.surface, vehicle = vehicle, force = vehicle.force,
-    layers = vehicle.prototype.collision_mask.layers, blocks = {}, danger = {}, extra = {}, reads = 0,
+    layers = vehicle.prototype.collision_mask.layers, blocks = {}, danger = {}, close = {}, extra = {}, reads = 0,
   }
 end
 
@@ -254,6 +255,22 @@ function map.dangerous(m, x, y)
     m.danger[key] = danger
   end
   return danger
+end
+
+-- The same, but exact to about a tile. The guide stays ENEMY_RANGE away from them, and a route that follows
+-- it can be a bit closer.
+function map.close_to_enemies(m, x, y)
+  if not map.dangerous(m, x, y) then return false end
+  local cx, cy = floor(x), floor(y)
+  local key = (cx + 1048576) * 2097152 + cy + 1048576
+  m.close = m.close or {} -- a trip from a save with an older version doesn't have it
+  local close = m.close[key]
+  if close == nil then
+    close = map.near_enemies(m, { x = cx + 0.5, y = cy + 0.5 }, ROUTE_RANGE - ENEMY_RANGE)
+    m.close[key] = close
+    m.reads = m.reads + 1
+  end
+  return close
 end
 
 -- How much the ground at this position slows a vehicle down: concrete is 0.8, most other ground 1.6.

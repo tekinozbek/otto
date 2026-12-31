@@ -286,7 +286,7 @@ end
 -- ends, so this looks for people there. It forgets the people and vehicles that have left since they
 -- were in the way.
 local function refresh(trip, places)
-  trip.map.blocks, trip.map.danger = {}, {}
+  trip.map.blocks, trip.map.danger, trip.map.close = {}, {}, {}
   local extra = {}
   for _, place in pairs(places) do
     for _, who in pairs(trip.map.surface.find_entities_filtered({ type = "character", position = place, radius = 10 })) do
@@ -599,6 +599,7 @@ local function work(unit, trip, job, share)
       job.search, job.rough = nil, route
       start_smooth(trip, job)
     elseif result then
+      if job.search.danger then job.danger = true end
       next_try(unit, trip, job)
     end
   elseif job.state == "smooth" then

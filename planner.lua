@@ -188,7 +188,8 @@ local function hull(shape, x, y, a)
   return { x, y, shape.w, shape.l, cos(a), sin(a) }
 end
 
--- The cost of the free space, rails and belts on a move, or nil if the vehicle doesn't fit.
+-- The cost of the free space, rails and belts on a move, or nil if the vehicle doesn't fit or
+-- enemies are too close.
 local function check(plan, from, node)
   local m, shape = plan.map, plan.shape
   -- Close to the start, the space only has to be as big as it was there.
@@ -207,6 +208,10 @@ local function check(plan, from, node)
         or not map.leaves(m, hull(shape, first[1], first[2], a), hull(shape, x, y, a)) then return nil end
     end
     if space < worst then worst = space end
+  end
+  if map.close_to_enemies(m, node[1], node[2]) then
+    plan.danger = true
+    return nil
   end
   local extra = max(1.2 - worst, 0)
   if map.near_rail(m, node[1], node[2], shape.around + 0.4) then

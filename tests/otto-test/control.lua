@@ -523,7 +523,7 @@ local function setup()
     end
   end, { from = { x = -400, y = 660 }, target = { x = -300, y = 660 } })
   -- The game's pathfinder answers in another order, or its path is blocked. These get their paths from the test.
-  for i, wide in ipairs({ "later", "none" }) do
+  for i, wide in ipairs({ "later", "none", "found" }) do
     local y = 720 + (i - 1) * 25
     case("the wide way is " .. wide, "arrived", function(c)
       local path = {}
