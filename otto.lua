@@ -654,6 +654,7 @@ local function on_tick()
           table.remove(trip.ends, 1)
           table.remove(trip.stops, 1)
           trip.target, trip.replans, trip.nearest = trip.stops[1], 0, nil
+          show.again(trip)
         end
       else
         driver.brake(vehicle)

@@ -43,17 +43,18 @@ remote.add_interface("otto-test-hook", {
   progress = function(unit)
     local trip = storage.trips[unit]
     if not trip then return end
-    local lines, seen, by = 0, {}, {}
+    local lines, circles, seen, by = 0, 0, {}, {}
     for _, list in pairs({ trip.lines or {}, trip.guide_lines or {} }) do
       for _, object in pairs(list) do
         lines = lines + 1
+        if object.type == "circle" then circles = circles + 1 end
         local players = object.players or {}
         if #players == 0 then seen.everyone = true end
         for _, player in pairs(players) do seen["player " .. (type(player) == "number" and player or player.index)] = true end
       end
     end
     for name in pairs(seen) do by[#by + 1] = name end
-    return { stops = #trip.stops, planned = #trip.ends, lines = lines, rough = #(trip.guide_lines or {}),
+    return { stops = #trip.stops, planned = #trip.ends, lines = lines, circles = circles, rough = #(trip.guide_lines or {}),
       seen = table.concat(by, ", "), state = trip.state }
   end,
   export = function(player) exported = nil otto.export(game.get_player(player)) end,
