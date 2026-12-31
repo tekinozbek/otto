@@ -866,6 +866,7 @@ local function player_steps(tick)
     check(call("result", c.second.unit_number) == "cancelled" and not p.is_shortcut_toggled("otto-summon"),
       "the call can be called off from inside another car")
     check(call("removed", c.second, 98), "nobody has the car of a player who is gone for good")
+    check(call("late_path", vehicle("car", -50, c.y + 40)), "a path that comes after the car is gone changes nothing")
   end
   return c.phase == 14
 end

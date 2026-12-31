@@ -480,13 +480,14 @@ end
 local function on_path(event)
   for unit, trip in pairs(storage.trips) do
     local job = trip.job
-    if job and job.wide_request == event.id then
+    if job and not trip.vehicle.valid then
+      -- Its surface can be gone too. The next tick ends this trip.
+    elseif job and job.wide_request == event.id then
       -- It uses a narrow way already. This one is for when that doesn't work out.
       job.wide_request = nil
       if not event.try_again_later then job.wide = event.path and not near_enemies(trip, event.path) and event.path or false end
       return
     elseif job and job.state == "path" and (job.request == event.id or job.second == event.id) then
-      if not trip.vehicle.valid then return stop(unit) end
       local second = job.second == event.id
       local danger = event.path and near_enemies(trip, event.path)
       if danger then job.danger = true end

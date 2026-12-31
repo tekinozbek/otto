@@ -117,6 +117,18 @@ remote.add_interface("otto-test-hook", {
     storage.trips[vehicle.unit_number], storage.last[player] = nil, nil
     return free
   end,
+  -- A path for a trip whose vehicle is gone, and its surface with it. The game would stop if the mod looked at that.
+  late_path = function(vehicle)
+    otto.start(vehicle, vehicle.position, 0)
+    local unit = vehicle.unit_number
+    local trip = storage.trips[unit]
+    trip.job, trip.map.surface = { state = "smooth", wide_request = -5 }, nil
+    vehicle.destroy()
+    local good = pcall(script.get_event_handler(defines.events.on_script_path_request_finished),
+      { id = -5, path = { { position = { x = 0, y = 0 } } } })
+    storage.trips[unit] = nil
+    return good
+  end,
   -- As if this player had driven this vehicle last.
   drove = function(player, vehicle) storage.last[player] = vehicle end,
 })
