@@ -9,8 +9,9 @@ repo="$(dirname "$here")"
 exe="${1:-/c/Program Files (x86)/Steam/steamapps/common/Factorio/bin/x64/factorio.exe}"
 # Headless Factorio has no sound, and doesn't know this option.
 audio=--disable-audio; [[ "$exe" == *.exe ]] || audio=
-work="${TMPDIR:-/tmp}/otto-test-${SPACE_AGE:-0}"
-rm -rf "$work" && mkdir -p "$work/mods" "$work/data"
+# Each run has its own folder, so two can run at the same time. It stays if something fails.
+work="$(mktemp -d "${TMPDIR:-/tmp}/otto-test-XXXXXX")"
+mkdir -p "$work/mods" "$work/data"
 win() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 cat > "$work/config.ini" <<INI
 [path]
@@ -86,9 +87,14 @@ cat > "$work/mods/mod-list.json" <<JSON
 {"name":"elevated-rails","enabled":$sa},{"name":"space-age","enabled":$sa},{"name":"otto","enabled":true},{"name":"otto-test","enabled":true}]}
 JSON
 save="$here/player.zip"
+status=0
 "$exe" --config "$(win "$work/config.ini")" --mod-directory "$(win "$work/mods")" --benchmark "$(win "$save")" \
-  --benchmark-ticks 5000 $audio > "$work/bench.log" 2>&1 || true
+  --benchmark-ticks 5000 $audio > "$work/bench.log" 2>&1 || status=$?
 
 out="$work/data/script-output/otto-test.txt"
 if [ -f "$out" ]; then cat "$out"; else echo "no results; see $work/bench.log"; tail -40 "$work/bench.log"; fi
-grep -qs "RESULT PASS" "$out"
+# The game can still fail after the tests are done, so the result alone is not enough.
+if [ "$status" != 0 ]; then echo "FAIL the game ended with an error ($status)"; tail -20 "$work/bench.log"
+elif [ -f "$out" ] && [ "$(tail -n 1 "$out" | tr -d '\r')" = "RESULT PASS" ]; then rm -rf "$work"; exit 0; fi
+echo "The logs are in $work"
+exit 1

@@ -30,6 +30,7 @@ jobs:
           curl -fsSL --retry 3 -o "$file" "https://factorio.com/get-download/$version/headless/linux64"
           curl -fsSL --retry 3 https://www.factorio.com/download/sha256sums/ | grep " $file$" | sha256sum -c -
           tar xf "$file"
+      - run: bash tests/runner.sh
       - run: bash tests/run.sh "$RUNNER_TEMP/factorio/bin/x64/factorio"
         env:
           SPACE_AGE: ${{ matrix.space_age }}

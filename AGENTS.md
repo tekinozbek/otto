@@ -26,7 +26,8 @@ A vehicle must never hit anything or anyone. When it isn't sure, it stops or ref
 
 `bash tests/run.sh` tests the mod in the real game, without a window and without touching your own
 saves, mods or settings. It takes less than a minute. Run it after every change to the code. Put
-`SPACE_AGE=1` in front of the command to load Space Age too.
+`SPACE_AGE=1` in front of the command to load Space Age too. If a run fails, it keeps its logs and says
+where they are. `bash tests/runner.sh` checks that `run.sh` notices a failed run. It doesn't need the game.
 
 `tests/otto-test` drives cars and tanks past walls, gates, belts, trains and people, and over real
 ground with trees and water. It checks that nothing is damaged, and that a car drives straight and at
