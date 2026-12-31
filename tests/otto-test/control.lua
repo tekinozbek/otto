@@ -522,6 +522,37 @@ local function setup()
         string.format("%s: it is not on them (%.1f, %.1f)", c.name, at.x, at.y))
     end
   end, { from = { x = -400, y = 660 }, target = { x = -300, y = 660 } })
+  -- The game's pathfinder answers in another order, or its path is blocked. These get their paths from the test.
+  for i, wide in ipairs({ "later", "none" }) do
+    local y = 720 + (i - 1) * 25
+    case("the wide way is " .. wide, "arrived", function(c)
+      local path = {}
+      for x = -395, -300, 5 do
+        -- One side of the wall is too close to the worm. The path leads there, between two of the places that
+        -- are checked for enemies.
+        local aside = wide == "found" and x >= -365 and x <= -355
+        path[#path + 1] = { position = { x = x, y = aside and y + 5 or y } }
+      end
+      if wide == "found" then
+        for k = -3, 3 do build("stone-wall", -360, y + k) end
+        build("small-worm-turret", -360, y + 52.5, nil, "enemy").disabled_by_script = true
+        c.closest = 999
+      end
+      c.tick = function()
+        local now = call("progress", c.vehicle.unit_number)
+        if not c.first and now and now.state == "plan" then
+          c.first, c.last = call("paths", c.vehicle.unit_number, path, wide)
+          c.first = c.first or 0
+        end
+        local at = c.vehicle.position
+        if c.closest then c.closest = math.min(c.closest, math.sqrt((at.x + 360) ^ 2 + (at.y - y - 52.5) ^ 2)) end
+      end
+      c.finish = function()
+        check(c.first == -395 and c.last == -300, string.format("%s: the path starts at the car (%s)", c.name, c.first))
+        if c.closest then check(c.closest >= 49, string.format("%s: it stays away from enemies (%.1f)", c.name, c.closest)) end
+      end
+    end, { from = { x = -400, y = y }, target = { x = -300, y = y } })
+  end
   -- Real ground, with trees, rocks, cliffs and water.
   local lab = s
   local ground = game.planets.nauvis.prototype.map_gen_settings

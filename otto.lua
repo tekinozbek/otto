@@ -265,7 +265,7 @@ local function request(trip, job)
   local spot = job.spots[job.close and job.try + 1 or math.floor(job.try / SIZES) + 1]
   if not spot then return false end
   job.goal = spot
-  job.wide, job.wide_request, job.raced = nil, nil, nil
+  job.wide, job.wide_request, job.raced, job.back = nil, nil, nil, nil
   if spot.path then
     follow(trip, job, spot.path)
     return true
@@ -496,16 +496,17 @@ local function on_path(event)
       elseif event.path and not danger then
         -- The narrow one counts as the next try.
         local path, wide = event.path, nil
+        if job.back == event.id then
+          path = {}
+          for i = #event.path, 1, -1 do path[#path + 1] = event.path[i] end
+        end
         if job.patient and job.going then path = from_here(job, path) end
         if not path then
           -- It is too far from this way by now, so ask again from here.
           if not request(trip, job) then next_try(unit, trip, job) end
           return
         end
-        if second then
-          job.try, path, wide = job.try + 1, {}, job.request
-          for i = #event.path, 1, -1 do path[#path + 1] = event.path[i] end
-        end
+        if second then job.try, wide = job.try + 1, job.request end
         use_path(trip, job, path)
         job.raced, job.wide_request = second, wide
       elseif second then
@@ -572,7 +573,10 @@ local function work(unit, trip, job, share)
   if job.state == "again" then
     if game.tick >= job.again then request(trip, job) end
   elseif job.state == "path" then
-    if job.small and not job.second and game.tick - job.asked >= PATIENCE then job.second = ask(trip, job, job.small, true) end
+    if job.small and not job.second and game.tick - job.asked >= PATIENCE then
+      job.second = ask(trip, job, job.small, true)
+      job.back = job.second -- this path leads from the goal to the start
+    end
   elseif job.state == "closest" then
     local spots = closest.run(job.closest, math.max(math.floor(CLOSEST_PER_TICK / share), 20))
     if spots then

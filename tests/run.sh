@@ -75,6 +75,26 @@ remote.add_interface("otto-test-hook", {
   said = function(player) return said[player] end,
   -- If the last trip of these two is the same one. It is 0 for trips that no player started.
   same_trip = function(a, b) return storage.records[a] ~= nil and storage.records[a] == storage.records[b] end,
+  -- Gives a new trip the answers of the game's pathfinder: this path, for the wide box and for the narrow one.
+  -- The narrow one is asked for the way back. `wide` is what the wide one gets: "none", "later" (it is still
+  -- looking when the narrow one is done) or "found". Returns where the path that it uses starts and ends.
+  paths = function(unit, path, wide)
+    local trip = storage.trips[unit]
+    local job, done = trip.job, script.get_event_handler(defines.events.on_script_path_request_finished)
+    if wide == "found" then done({ id = job.request, path = path })
+    else
+      local back = {}
+      for i = #path, 1, -1 do back[#back + 1] = path[i] end
+      -- It asks for the narrow one now, not only after a while.
+      job.asked = -1000
+      script.get_event_handler(defines.events.on_tick)({ tick = game.tick })
+      local narrow = job.second
+      if wide == "none" then done({ id = job.request }) end
+      done({ id = narrow, path = back })
+    end
+    local used = job.path
+    return used and used[1].position.x, used and used[#used].position.x
+  end,
   -- As if this player had driven this vehicle last.
   drove = function(player, vehicle) storage.last[player] = vehicle end,
 })
