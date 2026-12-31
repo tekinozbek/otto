@@ -48,6 +48,13 @@ function planner.can_stop(m, shape, x, y)
   return not map.near_gate(m, x, y, shape.around + 1)
 end
 
+-- True if the vehicle doesn't stand on rails or belts or in a gate here. A route can end a bit away from the
+-- place that can_stop found.
+function planner.can_park(m, shape, x, y)
+  return not (map.near_rail(m, x, y, shape.around + 0.4) or map.near_belt(m, x, y, shape.around + 0.1)
+    or map.near_gate(m, x, y, shape.around + 0.3))
+end
+
 -- Where a move ends, or any point `s` along it.
 local function along(x, y, a, dir, turn, s)
   if turn == 0 then return x + sin(a) * s * dir, y - cos(a) * s * dir, a end
@@ -230,7 +237,9 @@ function planner.search(plan, budget)
         seen[key] = true
         local cost = node[6] + extra
         node[6] = cost
-        if n > 1 and (x - goal.x) ^ 2 + (y - goal.y) ^ 2 < 1 then return "found", finish(plan, n) end
+        if n > 1 and (x - goal.x) ^ 2 + (y - goal.y) ^ 2 < 1 and planner.can_park(plan.map, plan.shape, x, y) then
+          return "found", finish(plan, n)
+        end
         for i = 1, #MOVES do
           local mdir, mturn = MOVES[i][1], MOVES[i][2]
           local nx, ny, na = along(x, y, a, mdir, mturn, STEP)

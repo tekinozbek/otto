@@ -176,7 +176,7 @@ end
 -- Gets a new route ready to drive.
 function driver.prepare(trip, route)
   local m, shape = trip.map, trip.shape
-  trip.route, trip.at, trip.crossing, trip.wall, trip.look = route, 1, nil, nil, nil
+  trip.route, trip.at, trip.crossing, trip.wall, trip.no_park, trip.look = route, 1, nil, nil, nil, nil
   add_limits(trip, 1)
   trip.heading = trip.vehicle.orientation * TAU
   local first = route[1]
@@ -208,6 +208,7 @@ function driver.extend(trip, more, from)
     for i = #route, from + 1, -1 do route[i] = nil end
     trip.wall, trip.look = nil, nil
   end
+  trip.no_park = nil
   for i = 2, #more do route[#route + 1] = more[i] end
   add_limits(trip, from + 1)
   trip.still = 0
@@ -548,8 +549,16 @@ function driver.drive(trip)
     q.gate = map.near_gate(m, q.x, q.y, shape.around + 0.3)
     if not fits(q) then trip.wall = k break end
     if not q.rail and map.near_rail(m, q.x, q.y, shape.around + 0.4) then new_rails(trip, k) end
+    -- Someone has built rails, belts or a gate where the route ends. Stop in front of them, and look for
+    -- another place.
+    if k > #route - SPREAD then
+      local i = #route
+      while i > at and not planner.can_park(m, shape, route[i].x, route[i].y) do i = i - 1 end
+      trip.no_park = i < #route and i + 1 or nil
+    end
   end
   if trip.wall then wall, why = trip.wall, "solid" end
+  if trip.no_park and not (wall and wall <= trip.no_park) then wall, why = trip.no_park, "solid" end
   -- A closed gate in the way: ask it to open, and wait for it.
   for k = at, min(last, wall or last) do
     local q = route[k]

@@ -496,6 +496,32 @@ local function setup()
       c.finish = function() check(c.go and not c.crossed, c.name .. ": it waited") end
     end, { from = { x = -400, y = y }, target = { x = -240, y = y } })
   end
+  -- The end of the way is close to belts.
+  for i = 0, 1 do
+    local y = 260 + i * 25
+    case("next to belts " .. i + 1, "arrived", function(c)
+      for k = -8, 7 do build("transport-belt", -299.5, y + k + 0.5, south) end
+      c.finish = function()
+        local at = c.vehicle.position.x
+        check(at < -301, string.format("%s: it is not on them (%.2f)", c.name, at))
+      end
+    end, { from = { x = -380 - i * 0.25, y = y }, target = { x = -299.9 - 1.85, y = y } })
+  end
+  case("belts built where it wants to stop", "arrived", function(c)
+    c.tick = function()
+      if c.built or c.vehicle.position.x < -330 then return end
+      c.built = true
+      for x = -305, -295 do
+        for k = -2, 2 do build("transport-belt", x + 0.5, 660.5 + k, east) end
+      end
+    end
+    c.finish = function()
+      local at = c.vehicle.position
+      check(c.built and near(c.vehicle, -300, 660, 14) and s.count_entities_filtered({
+        type = "transport-belt", area = { { at.x - 1, at.y - 1 }, { at.x + 1, at.y + 1 } } }) == 0,
+        string.format("%s: it is not on them (%.1f, %.1f)", c.name, at.x, at.y))
+    end
+  end, { from = { x = -400, y = 660 }, target = { x = -300, y = 660 } })
   -- Real ground, with trees, rocks, cliffs and water.
   local lab = s
   local ground = game.planets.nauvis.prototype.map_gen_settings
