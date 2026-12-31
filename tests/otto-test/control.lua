@@ -25,9 +25,9 @@ local east, north, south = defines.direction.east, defines.direction.north, defi
 local damaged = {}
 
 local function call(name, ...) return remote.call("otto-test-hook", name, ...) end
-local function vehicle(name, x, y, fuel)
-  local e = s.create_entity({ name = name, position = { x, y }, direction = east, force = "player" })
-  if fuel ~= false then e.insert({ name = "coal", count = 50 }) end
+local function vehicle(name, x, y, fuel, direction)
+  local e = s.create_entity({ name = name, position = { x, y }, direction = direction or east, force = "player" })
+  if fuel ~= false then e.insert({ name = fuel or "coal", count = 50 }) end
   return e
 end
 local function build(name, x, y, direction, force)
@@ -51,7 +51,7 @@ local function case(name, want, setup, options)
   local c = { name = name, want = want, y = y, options = options }
   order[#order + 1] = c
   local from = options.from or { x = -50, y = y }
-  c.vehicle = vehicle(options.vehicle or "car", from.x, from.y, options.fuel)
+  c.vehicle = vehicle(options.vehicle or "car", from.x, from.y, options.fuel, options.direction)
   if setup then setup(c, y) end
 end
 
@@ -444,6 +444,31 @@ local function setup()
     end
     c.finish = function() check(near(c.vehicle, 30, y, 2), c.name .. ": it is at the last one") end
   end)
+  -- Two fast cars that come towards each other, or cross each other's way. They are far from the other strips.
+  local function road(x1, y1, x2, y2)
+    local tiles = {}
+    for x = x1, x2 do
+      for y = y1, y2 do tiles[#tiles + 1] = { name = "refined-concrete", position = { x, y } } end
+    end
+    s.set_tiles(tiles, false)
+  end
+  for i = 0, 2 do
+    local y = 260 + i * 40
+    road(-820, y - 3, -430, y + 3)
+    for _, way in pairs({ 1, -1 }) do
+      local middle, half = -625 - i * 4, 176 - i * 4
+      case("fast cars head-on " .. i + 1 .. (way > 0 and ", going east" or ", going west"), "arrived", nil, {
+        fuel = "nuclear-fuel", direction = way > 0 and east or defines.direction.west,
+        from = { x = middle - way * half, y = y }, target = { x = middle + way * (half - 30), y = y },
+      })
+    end
+  end
+  road(-820, 397, -430, 403)
+  road(-628, 380, -622, 770)
+  case("fast cars that cross, going east", "arrived", nil,
+    { fuel = "nuclear-fuel", from = { x = -800, y = 400 }, target = { x = -450, y = 400 } })
+  case("fast cars that cross, going north", "arrived", nil,
+    { fuel = "nuclear-fuel", direction = north, from = { x = -625, y = 575 }, target = { x = -625, y = 385 } })
   -- Real ground, with trees, rocks, cliffs and water.
   local lab = s
   local ground = game.planets.nauvis.prototype.map_gen_settings

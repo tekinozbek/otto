@@ -417,9 +417,11 @@ local function find_traffic(trip, from, to)
     local car = other.vehicle
     if other ~= trip and other.state == "drive" and car.valid and car.surface == vehicle.surface then
       local a, b = car.position, vehicle.position
-      if abs(a.x - b.x) < 80 and abs(a.y - b.y) < 80 then
-        local ahead = stopping_distance(other.physics, car.speed) + 1
-        if unit < vehicle.unit_number then ahead = ahead + 5 end
+      local ahead = stopping_distance(other.physics, car.speed) + 1
+      if unit < vehicle.unit_number then ahead = ahead + 5 end
+      -- Both need room to stop, so two fast ones have to see each other from far away.
+      local far = (to - from) * 0.5 + ahead + shape.around + other.shape.around + 2
+      if abs(a.x - b.x) < far and abs(a.y - b.y) < far then
         local r2 = (shape.around + other.shape.around + 0.3) ^ 2
         local last = min(other.at + math.ceil(ahead * 2), #other.route)
         if car.speed ~= 0 or unit < vehicle.unit_number then
