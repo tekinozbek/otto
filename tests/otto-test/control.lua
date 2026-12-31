@@ -589,6 +589,50 @@ local function setup()
   s.force_generate_chunk_requests()
   local riding = defines.riding
   local function pedal(car, acceleration) car.riding_state = { acceleration = acceleration, direction = riding.direction.straight } end
+  -- As if it had come from far away. The roads here are too short to get that fast.
+  local function hurry(c)
+    if not c.hurried and c.vehicle.speed > 0.1 then c.hurried, c.vehicle.speed = true, 1 end
+  end
+  -- One of the two cars gets a new destination right before the crossing, so it slides across while it brakes.
+  for i, from in ipairs({ { 24, 119 }, { 19, 116 }, { 39, 125 }, { 29, 122 } }) do
+    local x, y = -650 + i * 260, -330
+    road(x - 130, y - 3, x + 122, y + 3)
+    road(x - 3, y - 142, x + 3, y + 142)
+    case("a car gets a new destination before the crossing " .. i, "arrived", function(c)
+      c.tick = function()
+        hurry(c)
+        if c.again or c.vehicle.position.y < y - from[1] then return end
+        c.again = true
+        call("start", c.vehicle, { x = x, y = y + 130 })
+        call("clear", c.vehicle.unit_number)
+      end
+      c.finish = function() check(c.again, c.name .. ": it got one") end
+    end, { fuel = "nuclear-fuel", direction = south, from = { x = x, y = y - 130 }, target = { x = x, y = y + 135 } })
+    case("a car comes to that crossing " .. i, "arrived", function(c)
+      c.tick = function() hurry(c) end
+    end, { fuel = "nuclear-fuel", from = { x = x - from[2], y = y }, target = { x = x + 110, y = y } })
+  end
+  -- A car that a player drives crosses the way at full speed.
+  for i = 0, 3 do
+    local x, y = -390 + i * 260, 0
+    road(x - 130, y - 3, x + 122, y + 3)
+    road(x - 3, y - 142, x + 3, y + 142)
+    case("a fast car crosses its way " .. i + 1, "arrived", function(c)
+      c.tick = function()
+        hurry(c)
+        local left = x - c.vehicle.position.x
+        if not c.other and left < 75 then
+          c.speed = c.vehicle.speed
+          c.other = vehicle("car", x, y - 75 / c.speed + i * 5 - 13, "nuclear-fuel", south)
+        end
+        if not c.other or not c.other.valid then return end
+        if c.other.position.y > y + 100 then c.other.destroy() return end
+        c.other.speed = 1
+        pedal(c.other, riding.acceleration.accelerating)
+      end
+      c.finish = function() check(c.speed and c.speed > 0.7, string.format("%s: it was fast too (%.2f)", c.name, c.speed or 0)) end
+    end, { fuel = "nuclear-fuel", from = { x = x - 118, y = y }, target = { x = x + 110, y = y } })
+  end
   -- Nobody stops for a car that drives behind them.
   for i, back in ipairs({ 8, 14, 25 }) do
     local y = 180 + i * 20

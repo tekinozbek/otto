@@ -18,6 +18,8 @@ local TRAIN_ACCELERATION = 0.015
 local PERSON_SIZE, TOUCHING = 0.25, 0.08
 local PATIENCE = 300 -- ticks to wait for something that moves before looking for a way around it
 local TRAIN_PATIENCE = 3600
+local CAR_SPEED = 1.5 -- tiles per tick that another car can go
+local CARS_AGE = 10 -- ticks before it looks for far cars again. That takes a while
 local SAME_WAY = 0.85 -- the cosine of the angle between two vehicles that go about the same way
 
 local MOVERS = {
@@ -341,6 +343,23 @@ local function find_mover(trip, from, to)
   local list = vehicle.surface.find_entities_filtered({
     area = { { x1 - pad, y1 - pad }, { x2 + pad, y2 + pad } }, type = MOVERS, collision_mask = trip.map.layers,
   })
+  -- Cars can come from farther away before it has stopped.
+  local brakes = stop_list(trip.physics.brake, trip.physics.friction)
+  local soon = min(look_up(brakes.v, brakes.t, speed) + 20, 90)
+  local stop, far = look_up(brakes.v, brakes.d, speed), pad + soon * CAR_SPEED
+  local cars = trip.cars
+  if not cars or game.tick - cars.tick >= CARS_AGE then
+    cars = { tick = game.tick, list = vehicle.surface.find_entities_filtered({
+      area = { { x1 - far, y1 - far }, { x2 + far, y2 + far } }, type = "car",
+    }) }
+    trip.cars = cars
+  end
+  for _, e in pairs(cars.list) do
+    if e.valid and e.speed ~= 0 then
+      local p = e.position
+      if p.x < x1 - pad or p.x > x2 + pad or p.y < y1 - pad or p.y > y2 + pad then list[#list + 1] = e end
+    end
+  end
   for _, e in pairs(list) do
     if e ~= vehicle and not (e.type == "unit" and vehicle.force.is_enemy(e.force)) then
       local box = map.to_box(e.bounding_box)
@@ -355,8 +374,9 @@ local function find_mover(trip, from, to)
         if now < TOUCHING then return from, e end
         now = min(now - 0.005, 0.3)
       elseif e.type == "car" and e.speed ~= 0 then
-        -- It may keep going straight on. The autopilot's own trips are checked in find_traffic.
-        if not storage.trips[e.unit_number] then
+        -- It may keep going straight on. The ones that Otto drives along a route are checked in find_traffic.
+        local other = storage.trips[e.unit_number]
+        if not (other and other.state == "drive") then
           local angle = e.orientation * TAU
           walk_x, walk_y = sin(angle) * e.speed, -cos(angle) * e.speed
           gap = gap + 1
@@ -380,8 +400,10 @@ local function find_mover(trip, from, to)
           hit = min(map.distance(box, p.x + dx, p.y + dy), map.distance(box, p.x - dx, p.y - dy)) < gap
         end
         if walk_x and not hit then
-          -- Where this car can be until the vehicle gets there.
-          local ticks = min((i - from) * 0.5 / speed + 20, 90)
+          -- Where this car can be until the vehicle gets there. If it can't stop in front of that place any
+          -- more, it is better to go on if there is just enough time to get past.
+          local way = (i - from) * 0.5
+          local ticks = min(way / speed + (way < stop and 10 or 20), 90)
           local wx, wy = walk_x * ticks, walk_y * ticks
           local t = max(min(((p.x - cx) * wx + (p.y - cy) * wy) / (wx * wx + wy * wy), 1), 0)
           local r = shape.around + 1.8
