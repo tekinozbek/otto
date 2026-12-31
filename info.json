@@ -3,7 +3,7 @@
   "version": "1.0.3",
   "title": "Otto the Autopilot",
   "author": "Tekin Ozbek",
-  "description": "Autopilot for cars and tanks. Summon your vehicle, or pick a place and let it drive you there.",
+  "description": "Autopilot for cars and tanks. Pick a spot on the map and Otto drives you there. Add more stops, or call your vehicle to you.",
   "factorio_version": "2.1",
   "dependencies": [
     "base >= 2.1"

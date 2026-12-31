@@ -1,69 +1,51 @@
 # Otto the Autopilot
 
-A Factorio mod that lets your car or tank drive by itself. It drives to a place you pick, or comes to
-you when you call it.
+Pick a spot on the ground or the map and Otto will drive you there. Left your car or tank somewhere? Call it to you.
 
-## How to use it
+## Controls
 
-- **Call your vehicle** (Alt+V, or the button on the shortcut bar): the last car or tank you used
-  drives to you. If you can't use that one, the nearest empty one comes, but never one that another
-  player drove last. The button is lit while your vehicle looks for a way and drives. Press the key again
-  to call it off.
-- **Drive to this place** (Ctrl+Alt+right-click on the ground or on the map): the vehicle you are driving
-  goes there. Press a driving key to take over at any time. If another player takes the wheel on the way,
-  it is their trip from then on. They get the messages, and see the planned way if they turned that on.
-- **Then drive to this place** (Shift+Ctrl+Alt+right-click): adds another place to the trip. The vehicle
-  plans the way there while it drives, so most of the time it doesn't have to stop in between.
+| Action | Default shortcut | What happens |
+| --- | --- | --- |
+| Call your vehicle | Alt+V or the shortcut bar button | Otto brings your car or tank to the spot where you called it. Press again to cancel. |
+| Drive here | Ctrl+Alt+right-click | From the driver's seat, pick a destination on the ground or the map. This replaces your current trip. |
+| Add a stop | Shift+Ctrl+Alt+right-click | Add a destination at the end of the trip. If you haven't started a trip yet, this starts one. |
 
-You can change the keys under Settings > Controls.
+Change the shortcuts under **Settings → Controls**.
 
-To see the way that your vehicles plan and drive, turn on "Show the planned way" under Settings > Mod
-settings > Per player. Green is fast, red is slow and blue is reverse.
+**Taking over.** Press a driving key to take the wheel. If the map is open, close it first. If another player takes the driver's seat during a trip, Otto sends them the updates and uses their route display setting.
 
-## How it drives
+**Calling a vehicle.** Otto tries the last car or tank you drove, even if it's far away. If it's gone, occupied or on another surface, Otto looks within 500 tiles for the nearest empty, fueled vehicle on your team. It skips vehicles already on a trip and each other player's last vehicle. If your last vehicle is out of fuel, Otto tells you and doesn't send another one. The shortcut stays lit while Otto plans the route and drives to you.
 
-It is fast on straight roads and careful everywhere else:
+**Seeing the route.** Turn on **Show planned routes** under **Settings → Mod settings → Per player**. Green means fast, red means slow and blue means reverse. The thin white line shows the part Otto is still planning.
 
-- It looks for a way first. If there is none, it stays where it is and tells you why.
-- It plans a long way in pieces, so it can start sooner and plan the rest while it drives. If it then
-  finds no safe way to go on, it stops at a free place on the way and tells you.
-- On long trips with roads around, it looks for the fastest way, not the shortest. It takes a longer way
-  if that is clearly faster.
-- If you call it and it can't get to you, it comes as close as it can. It takes a place that is a bit
-  farther away if it gets there much sooner.
-- If it can't get to one of the places you picked, it leaves that one out and goes on to the next.
-- It keeps away from trees and walls where a slightly longer way is faster. In narrow places it has to slow
-  down, and it takes a while to get fast again.
-- It picks long straight lines and wide bends where it can. On straight lines it drives as fast as your
-  vehicle and its fuel allow. It slows down in bends, in narrow places and near players.
-- It stops for players, other vehicles, and things that are built in front of it. Then it waits or
-  looks for another way.
-- It opens your gates, and waits at rails until no train can reach the crossing in time.
-- It doesn't go near enemy bases, but it doesn't look out for enemies that attack on the way.
-- It doesn't drive through gaps that are only just wide enough, so it may refuse a way that you could
-  drive yourself. This happens most in thick forests.
-- It only stops where there is enough free space, so it can stop a few tiles away from you. It never
-  parks on belts or rails.
-- It can't start while it stands on a fast belt, because the belt moves it away from its route.
-- It needs fuel, and it can only use land that you have already explored.
+## How Otto chooses a route
 
-## If something goes wrong
+- On long trips, Otto plans the first stretch and starts driving while it works out the rest. If it can't find a safe way forward, it stops and tells you.
+- A longer route can be quicker. Otto may take a road or go around a patch of trees to avoid slowing down and having to speed up again.
+- Otto slows down for bends, tight gaps and nearby players. It may avoid a gap you could drive through yourself, especially in a dense forest.
+- Otto usually plans the next stop before you reach the current one. If it can't reach a stop, it may skip it and continue with the others.
+- Otto looks for parking spots away from belts and rails. If Otto can't reach you, it gets as close as it can. It may stop a little farther from you if that saves a lot of driving time.
 
-Type `/otto-export` in the chat. This saves your last trip and the ground around it to a file in the
-`script-output/otto` folder, next to your saves folder. Add that file when you report a problem. It also
-works while the vehicle is still on its way. Do it soon after the trip, because the file shows the ground
-as it is at that moment.
+## What to watch for
 
-## Before you remove the mod
+- Check the fuel before you leave. Move off fast belts before starting a trip. They can push you off course.
+- Otto can only plan through terrain the game has generated.
+- Otto opens your team's gates and checks crossings for trains. It tries to avoid enemy bases, but it won't dodge enemies that attack along the way.
+- Otto brakes for players, other vehicles and obstacles in its path. It waits for the way to clear or looks for another route.
+- Give Otto room to brake. A fast car can hit a wall built too close in front of it.
 
-Wait until all trips have ended, and then save. If you remove the mod while a vehicle is on its way, that
-vehicle keeps going without a driver. It stops when you add the mod again.
+## Reporting a problem
+
+Type `/otto-export` in chat and attach the file to your report. You'll find it in `script-output/otto` in your Factorio user data folder. You can do this during a trip or after it ends. Export soon after the problem happens. Otto reads the surrounding terrain while it saves the file, so later changes may show up in the report.
+
+## Before removing Otto
+
+Wait for every trip to end, then save the game. If you remove Otto during a trip, an empty vehicle can keep driving on its own. When you add Otto back, it applies the brakes to empty cars and tanks.
 
 ## Tests
 
-`bash tests/run.sh` tests the mod in the real game, without a window and without touching your saves.
+Run `bash tests/run.sh` to test Otto in Factorio without opening a window or touching your saves.
 
 ## License
 
-Everything except the graphics is MIT, see `LICENSE`. The graphics are the thumbnail (`thumbnail.png` and
-`thumbnail.webp`). The MIT license doesn't cover them, and I don't claim copyright on them.
+Everything except the graphics is covered by the MIT License. See `LICENSE`. The license doesn't cover the thumbnail files (`thumbnail.png` and `thumbnail.webp`). I don't claim copyright on those images.
