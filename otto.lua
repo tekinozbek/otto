@@ -809,7 +809,15 @@ script.on_event(defines.events.on_script_path_request_finished, on_path)
 function otto.export(player)
   if not record.export(player.index) then player.print({ "otto.no-trip" }) end
 end
-script.on_event(defines.events.on_player_removed, function(event) record.forget(event.player_index) end)
+script.on_event(defines.events.on_player_removed, function(event)
+  local index = event.player_index
+  -- Nobody waits for a vehicle that they called any more, and others can call the one they drove last.
+  for unit, trip in pairs(all_trips()) do
+    if trip.called and trip.player == index then stop(unit) end
+  end
+  storage.last[index] = nil
+  record.forget(index)
+end)
 commands.add_command("otto-export", { "otto.export-help" }, function(event)
   if event.player_index then otto.export(game.get_player(event.player_index)) end
 end)

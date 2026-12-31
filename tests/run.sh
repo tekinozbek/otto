@@ -96,6 +96,17 @@ remote.add_interface("otto-test-hook", {
     local used = job.path
     return used and used[1].position.x, used and used[#used].position.x
   end,
+  -- As if this player had called it, and then left the game for good.
+  removed = function(vehicle, player)
+    otto.start(vehicle, vehicle.position, 0)
+    local trip = storage.trips[vehicle.unit_number]
+    trip.called, trip.player = true, player
+    storage.last[player] = vehicle
+    script.get_event_handler(defines.events.on_player_removed)({ player_index = player })
+    local free = storage.trips[vehicle.unit_number] == nil and storage.last[player] == nil
+    storage.trips[vehicle.unit_number], storage.last[player] = nil, nil
+    return free
+  end,
   -- As if this player had driven this vehicle last.
   drove = function(player, vehicle) storage.last[player] = vehicle end,
 })
