@@ -114,6 +114,44 @@ local function speed_before(physics, v, distance)
   return look_up(list.d, list.v, look_up(list.v, list.d, v) + max(distance, 0))
 end
 
+-- How many route points between two rails are too few to stop there.
+local function rail_gap(shape)
+  return math.floor(shape.around * 4 + 3)
+end
+
+-- Rails that are too close together to stop between them count as one crossing. The one that the vehicle
+-- is on doesn't get longer.
+local function join_rails(trip)
+  local route, last = trip.route, nil
+  for i = (trip.crossing or 0) + 1, #route do
+    if route[i].rail then
+      if last and i - last <= rail_gap(trip.shape) then
+        for k = last + 1, i - 1 do route[k].rail = true end
+      end
+      last = i
+    end
+  end
+end
+
+-- Someone has built rails across the route at the point `k`. Finds the whole crossing.
+local function new_rails(trip, k)
+  local m, shape, route = trip.map, trip.shape, trip.route
+  local function is_rail(i)
+    local p = route[i]
+    return p and map.near_rail(m, p.x, p.y, shape.around + 0.4)
+  end
+  local from, to = k, k
+  while from > trip.at and is_rail(from - 1) do from = from - 1 end
+  while is_rail(to + 1) do to = to + 1 end
+  for i = from, to do route[i].rail = true end
+  -- If it stands on them, or if there is no room in front of them, it must not wait there.
+  local at = route[trip.at]
+  if trip.crossing and from <= trip.crossing + 2 or from == trip.at and map.near_rail(m, at.x, at.y, shape.around) then
+    trip.crossing = max(trip.crossing or 0, to)
+  end
+  join_rails(trip)
+end
+
 -- Adds the speed limits, the rail crossings and the ends of each stretch to a route. The points before
 -- `from` have been here before.
 local function add_limits(trip, from)
@@ -132,16 +170,7 @@ local function add_limits(trip, from)
     if p.stop then p.v = 0.04
     else p.v = min(p.limit, speed_before(physics, q.v, 0.5)) end
   end
-  -- Rails that are too close together to stop between them count as one crossing.
-  local last
-  for i = 1, n do
-    if route[i].rail then
-      if last and i - last <= shape.around * 4 + 3 then
-        for k = last + 1, i - 1 do route[k].rail = true end
-      end
-      last = i
-    end
-  end
+  join_rails(trip)
 end
 
 -- Gets a new route ready to drive.
@@ -501,7 +530,8 @@ function driver.drive(trip)
       -- Look past the whole crossing, so it never has to stop on the rails.
       local to = i
       while route[to + 1] and route[to + 1].rail do to = to + 1 end
-      last = max(last, min(to + 4, #route))
+      -- There can be new rails right behind it.
+      last = max(last, min(to + max(rail_gap(shape), 4), #route))
       trip.crossing_end = to
     end
     i = i + 1
@@ -517,6 +547,7 @@ function driver.drive(trip)
     local q = route[k]
     q.gate = map.near_gate(m, q.x, q.y, shape.around + 0.3)
     if not fits(q) then trip.wall = k break end
+    if not q.rail and map.near_rail(m, q.x, q.y, shape.around + 0.4) then new_rails(trip, k) end
   end
   if trip.wall then wall, why = trip.wall, "solid" end
   -- A closed gate in the way: ask it to open, and wait for it.

@@ -48,7 +48,7 @@ local function case(name, want, setup, options)
   options = options or {}
   local y = rows * GAP - 780
   if not options.from then rows = rows + 1 end
-  local c = { name = name, want = want, y = y, options = options }
+  local c = { name = name, want = want, y = y, options = options, surface = s }
   order[#order + 1] = c
   local from = options.from or { x = -50, y = y }
   c.vehicle = vehicle(options.vehicle or "car", from.x, from.y, options.fuel, options.direction)
@@ -469,6 +469,33 @@ local function setup()
     { fuel = "nuclear-fuel", from = { x = -800, y = 400 }, target = { x = -450, y = 400 } })
   case("fast cars that cross, going north", "arrived", nil,
     { fuel = "nuclear-fuel", direction = north, from = { x = -625, y = 575 }, target = { x = -625, y = 385 } })
+  -- Someone builds rails across the way of a car, and a train comes. With `second`, there is a track already.
+  for i, second in ipairs({ false, false, true }) do
+    local y = 420 + i * 60
+    case("rails built in front of it " .. i, "arrived", function(c)
+      local x = -299
+      local function track(at) for k = -18, 18, 2 do build("straight-rail", at, y + k + 1, north) end end
+      if second then track(x - 6) end
+      c.tick = function(tick)
+        local at = c.vehicle.position.x
+        if not c.train and at > -380 then
+          track(x)
+          c.train = build("locomotive", x, y + 18, north)
+          c.train.insert({ name = "coal", count = 5 })
+          build("train-stop", x + 2, y - 13, north).backer_name = c.name
+          local wait = { { type = "time", compare_type = "or", ticks = 999999 } }
+          c.train.train.schedule = { current = 1, records = { { station = c.name, wait_conditions = wait } } }
+          c.train.train.manual_mode = false
+        end
+        if not c.train or not c.train.valid then return end
+        -- It starts so that they would meet on the rails.
+        if at < x - 34 - i * 3 and not c.go then c.train.train.speed = 0 else c.go = true end
+        if at > x - 1 then c.crossed = true end
+        if tick == 1300 then c.train.destroy() end
+      end
+      c.finish = function() check(c.go and not c.crossed, c.name .. ": it waited") end
+    end, { from = { x = -400, y = y }, target = { x = -240, y = y } })
+  end
   -- Real ground, with trees, rocks, cliffs and water.
   local lab = s
   local ground = game.planets.nauvis.prototype.map_gen_settings
@@ -496,6 +523,62 @@ local function setup()
         check(c.way < direct * 1.6, string.format("%s: %.0f tiles for a distance of %.0f", c.name, c.way, direct))
       end
     end, { vehicle = i % 3 == 0 and "tank" or "car", from = from })
+  end
+  s = lab
+  -- Rails that are built where a car is, on ground of their own.
+  s = game.create_surface("otto-cars", { width = 1200, height = 1200 })
+  s.generate_with_lab_tiles = true
+  s.request_to_generate_chunks({ 0, 0 }, 17)
+  s.force_generate_chunk_requests()
+  -- A train waits at a station on the new rails. It could start at any time, so the car must not stand on them.
+  local function track(x, y) for k = -18, 18, 2 do build("straight-rail", x, y + k + 1, north) end end
+  local function waiting_train(c, x, y)
+    build("train-stop", x + 2, y + 4, north).backer_name = c.name
+    c.train = build("locomotive", x, y + 8, north)
+    c.train.insert({ name = "coal", count = 5 })
+    local wait = { { type = "time", compare_type = "or", ticks = 999999 } }
+    c.train.train.schedule = { current = 1, records = { { station = c.name, wait_conditions = wait } } }
+    c.train.train.manual_mode = false
+  end
+  case("rails built under it", "arrived", function(c)
+    local y = 200
+    -- The walls keep the car and this person on the way. The car waits, and then the person leaves.
+    for k = -1, 1 do build("stone-wall", 24, y + k) end
+    for x = 24, 110 do build("stone-wall", x, y - 2) build("stone-wall", x, y + 2) end
+    c.tick = function(tick)
+      c.time = tick
+      local v = c.vehicle
+      if not c.person and v.position.x > 65 then c.person = build("character", 95, y) end
+      if not c.since and v.position.x > 65 and v.speed == 0 then
+        c.x = math.floor(v.position.x / 2) * 2 + 1
+        track(c.x, y)
+        waiting_train(c, c.x, y)
+        c.since = tick
+      end
+      if c.since and tick == c.since + 30 then c.person.destroy() end
+      if tick == 2600 and c.train then c.train.destroy() end
+    end
+    c.finish = function() check(c.since and c.time < c.since + 500, c.name .. ": it left them") end
+  end, { from = { x = 30, y = 200 }, target = { x = 160, y = 200 } })
+  for i, gap in ipairs({ 4, 6, 8 }) do
+    local y = 220 + i * 50
+    case("rails built behind the crossing it is on " .. i, "arrived", function(c)
+      track(101, y)
+      c.tick = function(tick)
+        local v = c.vehicle
+        local x = v.position.x
+        if not c.train and x > 99 then
+          track(101 + gap, y)
+          waiting_train(c, 101 + gap, y)
+          c.since = tick
+        end
+        if c.since and v.speed == 0 and x < 101 + gap + 3 and not c.stood then c.stood = x end
+        if tick == 2600 then c.train.destroy() end
+      end
+      c.finish = function()
+        check(c.since and not (c.stood and c.stood < 103), string.format("%s: it doesn't wait on the first rails (%.1f)", c.name, c.stood or 0))
+      end
+    end, { from = { x = 95, y = y }, target = { x = 160, y = y } })
   end
   s = lab
   case("no fuel", "stuck", nil, { fuel = false })
@@ -633,10 +716,11 @@ script.on_event(defines.events.on_tick, function(e)
   local good, err = pcall(function()
     if tick == 1 then setup() end
     if tick < 5 then return end
-    local open = 0
+    local open, lab = 0, s
     for _, c in ipairs(order) do
+      s = c.surface -- what it builds has to be on the same one
       if tick == 5 then start(c) end
-      if c.tick and not c.done then c.tick(tick) end
+      if c.tick and not c.done and c.vehicle.valid then c.tick(tick) end
       local result = c.vehicle.valid and call("result", c.vehicle.unit_number)
       if c == order[#order] and not c.free then result = nil end
       if result and not c.done then
@@ -651,6 +735,7 @@ script.on_event(defines.events.on_tick, function(e)
       end
       if not c.done then open = open + 1 end
     end
+    s = lab
     local player_done = player_steps(tick)
     if (open == 0 and player_done) or tick > LIMIT then
       finished = true
