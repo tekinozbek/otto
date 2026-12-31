@@ -18,6 +18,7 @@ local TRAIN_ACCELERATION = 0.015
 local PERSON_SIZE, TOUCHING = 0.25, 0.08
 local PATIENCE = 300 -- ticks to wait for something that moves before looking for a way around it
 local TRAIN_PATIENCE = 3600
+local SAME_WAY = 0.85 -- the cosine of the angle between two vehicles that go about the same way
 
 local MOVERS = {
   "character", "unit", "car", "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon",
@@ -334,10 +335,13 @@ local function find_mover(trip, from, to)
   local found, who
   local speed = max(abs(vehicle.speed), 0.1)
   local at = vehicle.position
-  for _, e in pairs(vehicle.surface.find_entities_filtered({
-    -- With the layers, this skips trains on elevated rails.
+  local first = route[from]
+  local hx, hy = sin(first.a) * first.dir, -cos(first.a) * first.dir
+  -- With the layers, this skips trains on elevated rails.
+  local list = vehicle.surface.find_entities_filtered({
     area = { { x1 - pad, y1 - pad }, { x2 + pad, y2 + pad } }, type = MOVERS, collision_mask = trip.map.layers,
-  })) do
+  })
+  for _, e in pairs(list) do
     if e ~= vehicle and not (e.type == "unit" and vehicle.force.is_enemy(e.force)) then
       local box = map.to_box(e.bounding_box)
       local gap = shape.w + 0.3
@@ -356,6 +360,10 @@ local function find_mover(trip, from, to)
           local angle = e.orientation * TAU
           walk_x, walk_y = sin(angle) * e.speed, -cos(angle) * e.speed
           gap = gap + 1
+          -- One that drives behind it has to look out itself. If this one brakes, they only meet sooner.
+          if (box[1] - at.x) * hx + (box[2] - at.y) * hy < 0 and walk_x * hx + walk_y * hy > abs(e.speed) * SAME_WAY then
+            walk_x, walk_y = nil, nil
+          end
         end
       elseif e.train and e.train.speed ~= 0 then
         gap = gap + 3
@@ -439,10 +447,13 @@ local function safe_speed(trip, from)
 end
 
 -- The first route index that gets in the way of another trip, and its vehicle. Every trip keeps out
--- of the stretch that another vehicle needs to stop. Of two trips, the older vehicle goes first.
+-- of the stretch that another vehicle needs to stop. Of two trips, the older vehicle goes first. But if
+-- they go the same way, the one behind keeps away from the one in front.
 local function find_traffic(trip, from, to)
   local route, shape, vehicle = trip.route, trip.shape, trip.vehicle
   local found, who
+  local first = route[from]
+  local hx, hy = sin(first.a) * first.dir, -cos(first.a) * first.dir
   for unit, other in pairs(storage.trips) do
     local car = other.vehicle
     if other ~= trip and other.state == "drive" and car.valid and car.surface == vehicle.surface then
@@ -454,12 +465,14 @@ local function find_traffic(trip, from, to)
       if abs(a.x - b.x) < far and abs(a.y - b.y) < far then
         local r2 = (shape.around + other.shape.around + 0.3) ^ 2
         local last = min(other.at + math.ceil(ahead * 2), #other.route)
+        local behind = (a.x - b.x) * hx + (a.y - b.y) * hy < 0
         if car.speed ~= 0 or unit < vehicle.unit_number then
           for i = from, min(to, (found or to + 1) - 1), 2 do
             local p = route[i]
             for k = other.at, last, 2 do
               local q = other.route[k]
-              if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 < r2 then found, who = i, car break end
+              if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 < r2
+                and not (behind and cos(p.a - q.a) * p.dir * q.dir > SAME_WAY) then found, who = i, car break end
             end
             if who == car then break end
           end

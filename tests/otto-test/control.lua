@@ -582,11 +582,45 @@ local function setup()
     end, { vehicle = i % 3 == 0 and "tank" or "car", from = from })
   end
   s = lab
-  -- Rails that are built where a car is, on ground of their own.
+  -- Cars that meet other cars and new rails, on roads of their own.
   s = game.create_surface("otto-cars", { width = 1200, height = 1200 })
   s.generate_with_lab_tiles = true
   s.request_to_generate_chunks({ 0, 0 }, 17)
   s.force_generate_chunk_requests()
+  local riding = defines.riding
+  local function pedal(car, acceleration) car.riding_state = { acceleration = acceleration, direction = riding.direction.straight } end
+  -- Nobody stops for a car that drives behind them.
+  for i, back in ipairs({ 8, 14, 25 }) do
+    local y = 180 + i * 20
+    road(-500, y - 3, -80, y + 3)
+    case("a player drives " .. back .. " tiles behind it", "arrived", function(c)
+      c.other = vehicle("car", -480 - 6, y, "nuclear-fuel")
+      c.slowest = 9
+      c.tick = function()
+        local v, o = c.vehicle, c.other
+        if v.position.x > -250 then return pedal(o, riding.acceleration.braking) end
+        if v.position.x - o.position.x >= back then c.go = true end
+        o.speed = c.go and v.speed or 0
+        if v.speed > 0.6 then c.fast = true end
+        if c.fast then c.slowest = math.min(c.slowest, v.speed) end
+      end
+      c.finish = function() check(c.fast and c.slowest > 0.55, string.format("%s: it stays fast (%.2f)", c.name, c.slowest)) end
+    end, { fuel = "nuclear-fuel", from = { x = -480, y = y }, target = { x = -90, y = y } })
+  end
+  for i, older_first in ipairs({ true, false }) do
+    local y = 260 + i * 20
+    road(-500, y - 3, -80, y + 3)
+    local function front()
+      case("another trip behind it " .. i, "arrived", function(c)
+        c.tick = function(tick) c.time = tick end
+        c.finish = function() check(c.time < 1000, string.format("%s: it didn't wait for that one (%d ticks)", c.name, c.time)) end
+      end, { fuel = "nuclear-fuel", from = { x = -470, y = y }, target = { x = -90, y = y } })
+    end
+    if not older_first then front() end
+    case("a trip behind another one " .. i, "arrived", nil,
+      { fuel = "nuclear-fuel", from = { x = -480, y = y }, target = { x = -110, y = y } })
+    if older_first then front() end
+  end
   -- A train waits at a station on the new rails. It could start at any time, so the car must not stand on them.
   local function track(x, y) for k = -18, 18, 2 do build("straight-rail", x, y + k + 1, north) end end
   local function waiting_train(c, x, y)
