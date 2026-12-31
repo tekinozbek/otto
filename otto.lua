@@ -452,7 +452,7 @@ function otto.start(vehicle, target, near, player)
   local trip = {
     vehicle = vehicle, stops = { { x = target.x, y = target.y } }, ends = {}, near = near,
     player = player and player.index,
-    driven = occupied(vehicle), map = map.new(vehicle),
+    driven = occupied(vehicle), driver = vehicle.get_driver() and true or false, map = map.new(vehicle),
     shape = planner.shape(vehicle.prototype), physics = driver.physics(vehicle), replans = 0,
   }
   trip.target = trip.stops[1]
@@ -632,7 +632,10 @@ local function on_tick()
     elseif occupied(vehicle) ~= trip.driven then
       -- Someone got in, and has the wheel now. Or the driver got out, and then it stops.
       stop(unit, nil, not trip.driven)
+    elseif trip.driver and not vehicle.get_driver() then
+      stop(unit) -- only a passenger is left
     else
+      trip.driver = vehicle.get_driver() and true or false
       if trip.driven then hand_over(trip) end
       if trip.state == "drive" then
         local result, who = driver.drive(trip)

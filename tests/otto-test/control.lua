@@ -757,8 +757,39 @@ local function player_steps(tick)
     c.phase = 11
     local saved = call("exported")
     check(saved and not saved.called and saved.driven > 0 and saved.last == "end", "a new driver can save the trip")
+    -- It saves this one while it still gets longer.
+    call("add_stop", c.vehicle.unit_number, { x = 300, y = c.y })
+    call("export", p.index)
+    c.at = tick
+  elseif c.phase == 11 then
+    local now = call("progress", c.vehicle.unit_number)
+    if now and now.stops == 2 then return end
+    c.phase = 12
+    check(now and now.circles == 2, "a stop that it has passed is not drawn any more")
+    local saved = call("exported")
+    check(saved and saved.covered, "the file has the ground under all of the trip")
+    c.vehicle.set_driver(nil)
+    check(c.vehicle.get_passenger() ~= nil, "the passenger is still in the car")
+    call("clear", c.vehicle.unit_number)
+    c.at = tick
+  elseif c.phase == 12 and tick > c.at + 150 then
+    c.phase, c.at = 13, tick
+    check(c.vehicle.speed == 0 and not call("busy", c.vehicle.unit_number), "it stops when only a passenger is left")
+    c.vehicle.set_passenger(nil)
+    -- The player calls another car, and gets into this one.
+    c.second = vehicle("car", -50, c.y + 20)
+    call("drove", p.index, c.second)
+    call("summon", p.index)
+    check(call("busy", c.second.unit_number), "the other car comes")
+    c.vehicle.set_driver(p)
+  elseif c.phase == 13 and tick > c.at + 5 then
+    c.phase = 14
+    call("summon", p.index)
+    check(call("result", c.second.unit_number) == "cancelled" and not p.is_shortcut_toggled("otto-summon"),
+      "the call can be called off from inside another car")
+    check(call("removed", c.second, 98), "nobody has the car of a player who is gone for good")
   end
-  return c.phase == 11
+  return c.phase == 14
 end
 
 script.on_event(defines.events.on_entity_damaged, function(e)
