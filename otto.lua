@@ -713,11 +713,11 @@ end
 otto.stop = stop
 
 function otto.summon(player)
-  if player.physical_vehicle then return end
-  -- Calling again while it is on its way calls it off.
+  -- Calling again while it is on its way calls it off, also from inside another vehicle.
   for unit, trip in pairs(storage.trips) do
     if trip.called and trip.player == player.index then return stop(unit, "cancelled") end
   end
+  if player.physical_vehicle then return end
   local vehicle = find_vehicle(player)
   if not vehicle then return say(player, "none") end
   if not has_fuel(vehicle) then return say(player, "no-fuel", vehicle) end
