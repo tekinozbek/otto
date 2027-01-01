@@ -1,4 +1,22 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.4
+Date: 2026-12-31
+  Changes:
+    - Clearer messages, tooltips and README. "Show the planned way" is now "Show planned routes".
+    - You can cancel a call from inside another vehicle.
+  Bugfixes:
+    - Fixed that fast cars could crash into each other when they met head-on or at a crossing.
+    - Fixed that Otto braked for cars that drove behind it.
+    - Fixed that Otto didn't notice rails that were built across its route during a trip.
+    - Fixed that Otto could stop on belts, rails or gates that were built at its destination.
+    - Fixed that Otto sometimes followed a narrow route backwards.
+    - Fixed that routes could get too close to enemies.
+    - Fixed that the vehicle kept driving when the driver got out and a passenger stayed.
+    - Fixed that stops you had passed stayed on the map.
+    - Fixed that nobody else could call the last vehicle of a player who was removed from the game.
+    - Fixed that /otto-export left out some of the ground if the trip was still going on.
+    - Fixed a possible crash when a surface was deleted during a trip.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.3
 Date: 2026-12-30
   Changes:

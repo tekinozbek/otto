@@ -1,6 +1,6 @@
 {
   "name": "otto",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "title": "Otto the Autopilot",
   "author": "Tekin Ozbek",
   "description": "Autopilot for cars and tanks. Pick a spot on the map and Otto drives you there. Add more stops, or call your vehicle to you.",
