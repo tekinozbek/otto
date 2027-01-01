@@ -157,6 +157,7 @@ local function setup()
       local at = c.vehicle.position
       check(c.person.valid and s.count_entities_filtered({ type = "transport-belt", position = at, radius = 1.5 }) == 0,
         string.format("%s: it is not on the belts (%.1f, %.1f)", c.name, at.x, at.y - y))
+      check(near(c.vehicle, 40, y, 10), c.name .. ": it is close to them")
     end
   end)
   case("across belts", "arrived", function(_, y)
@@ -533,6 +534,25 @@ local function setup()
       end
     end, { from = { x = x + b[2], y = y }, target = { x = 700, y = y }, vehicle = b[4] })
   end
+  -- Someone steps in front of it when it is nearly there, and it has to wait on belts. It must not stay on them.
+  case("someone in the way at the end of the belts", "arrived", function(c)
+    local y = 620
+    -- So thick that there is no place to meet next to them.
+    for x = 640, 712 do
+      for i = 3, 14 do build("stone-wall", x, y - i) build("stone-wall", x, y + i) end
+    end
+    for x = 664, 688 do
+      for i = -2, 2 do build("transport-belt", x, y + i, east) end
+    end
+    c.tick = function()
+      if not c.person and c.vehicle.position.x > 672 then c.person = build("character", 690, y) end
+    end
+    c.finish = function()
+      local at = c.vehicle.position
+      check(c.person and s.count_entities_filtered({ type = "transport-belt", position = at, radius = 1.5 }) == 0,
+        string.format("%s: it is not on them (%.1f, %.1f)", c.name, at.x, at.y - y))
+    end
+  end, { from = { x = 620, y = 620 }, target = { x = 694, y = 620 }, near = 3.7, call = true })
   -- The end of the way is close to belts.
   for i = 0, 1 do
     local y = 260 + i * 25

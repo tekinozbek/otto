@@ -698,9 +698,9 @@ function driver.drive(trip)
     trip.waited, trip.waited_at = (trip.waited or 0) + 1, at
     trip.still = 0
     if why == "solid" then return "blocked" end
-    -- When you call it, the one in the way is often you. Then it is close enough.
+    -- When you call it, the one in the way is often you. Then it is close enough, but it doesn't park on belts.
     if why ~= "train" and trip.near > 0 and (x - trip.target.x) ^ 2 + (y - trip.target.y) ^ 2 < (trip.near + 4) ^ 2
-      and trip.waited > 20 then return "arrived" end
+      and trip.waited > 20 and planner.can_park(m, shape, x, y) then return "arrived" end
     if why == "train" then return trip.waited > TRAIN_PATIENCE and "train" or nil end
     -- Someone who just stands there won't move soon.
     local stands = who and who.valid and who.type == "character" and not who.walking_state.walking
