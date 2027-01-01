@@ -631,15 +631,15 @@ function driver.drive(trip)
     end
   end
 
-  local target = p.v
-  if look.safe < target then target = look.safe end
+  local safe = look.safe
   -- Someone walks towards it, so it waits until they have passed.
-  local must_stop = target < 0.015
+  local must_stop = safe < 0.015
   if wall then
     local free = (wall - at) * 0.5 - 1
     if free <= stop + 0.3 + speed * 2 then must_stop = true
-    else target = min(target, speed_before(physics, 0, free - speed * 2)) end
+    else safe = min(safe, speed_before(physics, 0, free - speed * 2)) end
   end
+  local target = min(p.v, safe)
   trip.why = must_stop and (why or "person") or nil -- for the record of the trip
   -- Steer, also while it brakes: point along the route, and a bit towards it if it is off to the side.
   local w = turn_rate(physics, v)
@@ -683,7 +683,12 @@ function driver.drive(trip)
   speed = v * dir
   local acceleration = ACC.nothing
   if speed < target - 0.003 then acceleration = dir > 0 and ACC.accelerating or ACC.reversing
-  elseif speed > target + 0.01 then acceleration = ACC.braking end
+  elseif speed > target + 0.01 then
+    -- When it is slow, one tick of braking can stop it. If nothing is in the way, and braking would take it
+    -- further from the right speed than it is now, it rolls on. Or else it would stop and start all the time.
+    local after = sqrt(max(speed * speed - physics.brake, 0))
+    if speed > safe + 0.01 or speed - target > target - after then acceleration = ACC.braking end
+  end
   set(vehicle, acceleration)
 
   -- No fuel, or it touches something. Pushing on would break that.

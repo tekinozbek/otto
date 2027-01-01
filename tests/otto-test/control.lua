@@ -715,6 +715,29 @@ local function setup()
       end
     end, { from = { x = 95, y = y }, target = { x = 160, y = y } })
   end
+  -- It starts right in front of a tight bend. With rocket fuel, one tick of full power is already too fast for
+  -- it, but one tick of braking stops the car. The other two just have to work too.
+  for i, fuel in ipairs({ "coal", "rocket-fuel", "nuclear-fuel" }) do
+    local y = 420 + i * 30
+    case("tight bend with " .. fuel, "arrived", function(c)
+      for x = 0, 4 do build("stone-wall", x, y - 7) build("stone-wall", x, y + 3) end
+      for k = -6, 2 do
+        build("stone-wall", 0, y + k)
+        if k > -4 then build("stone-wall", 4, y + k) end
+      end
+      c.stood = 0
+      c.tick = function(tick)
+        c.time = tick
+        local v = c.vehicle
+        -- It can stop now and then to change its direction, but not again and again.
+        if v.speed == 0 and c.moving then c.stood = c.stood + 1 end
+        c.moving = v.speed ~= 0
+      end
+      c.finish = function()
+        check(c.stood < 8, string.format("%s: it doesn't stop all the time (%d times in %d ticks)", c.name, c.stood, c.time))
+      end
+    end, { fuel = fuel, direction = north, from = { x = 2, y = y - 1.5 }, target = { x = 40, y = y - 5 } })
+  end
   s = lab
   case("no fuel", "stuck", nil, { fuel = false })
   case("called by the player", "arrived", function(c, y)
