@@ -154,7 +154,9 @@ local function setup()
     c.options.target = { x = 40, y = y }
     c.options.near = 3.7
     c.finish = function()
-      check(c.person.valid and near(c.vehicle, 40, y, 8), c.name .. ": it stopped in front of them")
+      local at = c.vehicle.position
+      check(c.person.valid and s.count_entities_filtered({ type = "transport-belt", position = at, radius = 1.5 }) == 0,
+        string.format("%s: it is not on the belts (%.1f, %.1f)", c.name, at.x, at.y - y))
     end
   end)
   case("across belts", "arrived", function(_, y)
@@ -500,6 +502,37 @@ local function setup()
       c.finish = function() check(c.go and not c.crossed, c.name .. ": it waited") end
     end, { from = { x = -400, y = y }, target = { x = -240, y = y } })
   end
+  -- A field of belts that push it to the side, to the front or to the back. Nothing may push it off its route,
+  -- also not while it stands still and plans.
+  for i, b in ipairs({
+    { "starts on belts to the side", 0, north }, { "starts on belts to the front", 0, east },
+    { "starts on belts to the back", 0, defines.direction.west }, { "tank starts on belts", 0, north, "tank" },
+    { "slow belts", 0, south, "car", "transport-belt" }, { "goes over belts", -50, north },
+    { "wall on belts to the side", -50, north, "car", nil, 14 }, { "wall on belts to the back", -50, defines.direction.west, "car", nil, 14 },
+    { "between walls on belts", -50, north, "car", nil, nil, 2.5 },
+  }) do
+    local x, y = 650, (i - 1) * 60 + 20
+    case(b[1], "arrived", function(c)
+      for dx = -12, 11 do
+        for dy = -20, 19 do
+          if not (b[7] and math.abs(dy + 0.5) > b[7]) then build(b[5] or "express-transport-belt", x + dx + 0.5, y + dy + 0.5, b[3]) end
+        end
+        if b[7] then build("stone-wall", x + dx + 0.5, y - b[7] - 0.5) build("stone-wall", x + dx + 0.5, y + b[7] + 0.5) end
+      end
+      c.replans = 0
+      c.tick = function()
+        local now = call("progress", c.vehicle.unit_number)
+        if now and now.state == "plan" and c.state == "drive" then c.replans = c.replans + 1 end
+        c.state = now and now.state
+        if not b[6] or c.built or c.vehicle.position.x < x - 11 then return end
+        c.built = true
+        for dy = -4, 4 do build("stone-wall", x + b[6] + 0.5, y + dy + 0.5) end
+      end
+      c.finish = function()
+        check(c.replans <= (b[6] and 1 or 0), string.format("%s: it stays on its route (%d new ones)", c.name, c.replans))
+      end
+    end, { from = { x = x + b[2], y = y }, target = { x = 700, y = y }, vehicle = b[4] })
+  end
   -- The end of the way is close to belts.
   for i = 0, 1 do
     local y = 260 + i * 25
@@ -785,6 +818,60 @@ local function setup()
         check(c.stood < 8, string.format("%s: it doesn't stop all the time (%d times in %d ticks)", c.name, c.stood, c.time))
       end
     end, { fuel = fuel, direction = north, from = { x = 2, y = y - 1.5 }, target = { x = 40, y = y - 5 } })
+  end
+  -- More about belts, on a surface of their own. Most of the other cases are done when these start.
+  s = game.create_surface("otto-new", { width = 800, height = 1000 })
+  s.generate_with_lab_tiles = true
+  s.request_to_generate_chunks({ 0, 0 }, 16)
+  s.force_generate_chunk_requests()
+  -- Belts are built under it while it stands and plans, or there are belts in all directions under it.
+  for i, mixed in ipairs({ false, false, false, true, true }) do
+    local x, y = -300 + i * 100, 300
+    case((mixed and "starts on mixed belts " or "belts built under it ") .. i, "arrived", function(c)
+      local function belts()
+        for dx = -6, 5 do
+          for dy = -9, 8 do
+            build("express-transport-belt", x + dx + 0.5, y + dy + 0.5, mixed and math.floor(dx / (i - 3)) % 2 == math.floor(dy / (i - 3)) % 2 and east or north)
+          end
+        end
+      end
+      if mixed then belts() end
+      c.slid, c.options.own_start = 0, true
+      c.tick = function(tick)
+        local v = c.vehicle
+        if tick < 2100 and mixed then v.teleport({ x, y }) end
+        if tick == 2100 then call("start", v, c.options.target) end
+        if tick < 2102 then return end
+        local now = call("progress", v.unit_number)
+        if not now or now.state ~= "plan" then return end
+        if not c.at then
+          c.at = v.position
+          if not mixed then belts() end
+        end
+        c.slid = math.max(c.slid, math.abs(v.position.x - c.at.x), math.abs(v.position.y - c.at.y))
+      end
+      c.finish = function() check(c.at and c.slid < 0.3, string.format("%s: it stays there while it plans (%.2f)", c.name, c.slid)) end
+    end, { from = { x = x, y = y }, target = { x = x, y = y + 60 } })
+  end
+  -- It is put back after a push, but not if something else has moved it, and not into a new wall.
+  for dx = -6, 5 do
+    for dy = -6, 5 do build("transport-belt", dx + 0.5, 400 + dy + 0.5, north) end
+  end
+  do
+    local y = 393.5 + 1.09
+    for dx = -6, 5 do build("transport-belt", dx + 0.5, 393.5, north) end
+    local v = vehicle("car", 0, 400)
+    local _, back = call("undo", v, 0, 0.09)
+    check(math.abs(back - 0.09) < 0.01, string.format("a push of a belt is undone (%.2f)", back))
+    v.teleport({ 0, 400 })
+    _, back = call("undo", v, 0, 1)
+    check(back == 0, string.format("a bigger move is not undone (%.2f)", back))
+    s.find_entity("transport-belt", { 0.5, 393.5 }).destroy()
+    v.teleport({ 0.5, y })
+    _, back = call("undo", v, 0, -0.09, { 0.5, 393.5 })
+    check(s.count_entities_filtered({ name = "stone-wall", position = { 0.5, 393.5 } }) == 1 and back == 0,
+      string.format("it is not put into a wall (%.2f)", back))
+    v.destroy()
   end
   s = lab
   case("no fuel", "stuck", nil, { fuel = false })

@@ -24,11 +24,12 @@ Change the shortcuts under **Settings → Controls**.
 - A longer route can be quicker. Otto may take a road or go around a patch of trees to avoid slowing down and having to speed up again.
 - Otto slows down for bends, tight gaps and nearby players. It may avoid a gap you could drive through yourself, especially in a dense forest.
 - Otto usually plans the next stop before you reach the current one. If it can't reach a stop, it may skip it and continue with the others.
+- Belts don't push your vehicle during a trip. They do again when the trip ends.
 - Otto looks for parking spots away from belts and rails. If Otto can't reach you, it gets as close as it can. It may stop a little farther from you if that saves a lot of driving time.
 
 ## What to watch for
 
-- Check the fuel before you leave. Move off fast belts before starting a trip. They can push you off course.
+- Check the fuel before you leave.
 - Otto can only plan through terrain the game has generated.
 - Otto opens your team's gates and checks crossings for trains. It tries to avoid enemy bases, but it won't dodge enemies that attack along the way.
 - Otto brakes for players, other vehicles and obstacles in its path. It waits for the way to clear or looks for another route.

@@ -216,9 +216,23 @@ function map.near_rail(m, x, y, r)
   return #list > 0 and nearest(list, x, y, r) < r
 end
 
-function map.near_belt(m, x, y, r)
-  local list = block_at(m, x, y).belts
+function map.near_belt(m, x, y, r, max_age)
+  local list = block_at(m, x, y, max_age).belts
   return #list > 0 and nearest(list, x, y, r) < r
+end
+
+-- How far the fastest belt moves things in a tick.
+local fastest
+function map.belt_speed()
+  if not fastest then
+    fastest = 0
+    for _, type in pairs(BELTS) do
+      for _, p in pairs(prototypes.get_entity_filtered({ { filter = "type", type = type } })) do
+        fastest = max(fastest, p.belt_speed or 0)
+      end
+    end
+  end
+  return fastest
 end
 
 function map.near_gate(m, x, y, r)

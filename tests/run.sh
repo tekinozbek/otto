@@ -30,6 +30,7 @@ otto.ended = function(trip, message)
   if trip.vehicle.valid then results[trip.vehicle.unit_number] = message or "ended" end
 end
 -- How often a planned piece came too late, although it took no longer than it may.
+local map, planner = require("map"), require("planner")
 local driver, smooth, began, late = require("driver"), require("smooth"), {}, 0
 local new, extend = smooth.new, driver.extend
 smooth.new = function(m, ...) began[m] = game.tick return new(m, ...) end
@@ -41,6 +42,19 @@ end
 remote.add_interface("otto-test-hook", {
   late = function() return late end,
   start = function(vehicle, target, near) otto.start(vehicle, target, near or 0) end,
+  -- As if belts had pushed this vehicle away from a place that is dx, dy from here. Returns how far it is put back.
+  -- With `wall`, one has been built there since the map was read.
+  undo = function(vehicle, dx, dy, wall)
+    local p = vehicle.position
+    local trip = { vehicle = vehicle, map = map.new(vehicle), shape = planner.shape(vehicle.prototype),
+      was = { x = p.x + dx, y = p.y + dy } }
+    map.clearance(trip.map, p.x, p.y)
+    for _, block in pairs(trip.map.blocks) do block.tick = -1000 end
+    if wall then vehicle.surface.create_entity({ name = "stone-wall", position = wall, force = "player" }) end
+    driver.undo_belts(trip)
+    local q = vehicle.position
+    return q.x - p.x, q.y - p.y
+  end,
   summon = function(player) otto.summon(game.get_player(player)) end,
   drive_to = function(player, target) otto.drive_to(game.get_player(player), target) end,
   take_over = function(player) otto.take_over(game.get_player(player)) end,

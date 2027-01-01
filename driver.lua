@@ -516,6 +516,28 @@ local function set(vehicle, acceleration)
   vehicle.riding_state = { acceleration = acceleration, direction = DIR.straight }
 end
 
+-- Belts push a vehicle off its route, and also away from the place where it stands and plans. So this puts it
+-- back to where it would be without them. It runs in each tick of a trip, before anything else.
+function driver.undo_belts(trip)
+  local vehicle, m, shape, was = trip.vehicle, trip.map, trip.shape, trip.was
+  local pos = vehicle.position
+  local x, y = pos.x, pos.y
+  if was then
+    -- What is left when its own speed is taken away is the push. Belts that go different ways can push it harder
+    -- together than one alone. If it is more than that, something else has moved the vehicle.
+    local a, v = vehicle.orientation * TAU, vehicle.speed
+    local wx, wy = was.x + sin(a) * v, was.y - cos(a) * v
+    local push = sqrt((x - wx) ^ 2 + (y - wy) ^ 2)
+    -- The belts can be new, so what it knows about the ground must not be old.
+    if push > 0.01 and push < map.belt_speed() * 2.5 and map.near_belt(m, x, y, shape.around, MAX_AGE) then
+      -- Not into something that has just been built there.
+      local space = planner.space(m, shape, wx, wy, a, 0.02, MAX_AGE)
+      if (space >= 0.02 or space >= planner.space(m, shape, x, y, a, 0.02)) and vehicle.teleport({ wx, wy }) then x, y = wx, wy end
+    end
+  end
+  trip.was = { x = x, y = y }
+end
+
 function driver.brake(vehicle)
   set(vehicle, vehicle.speed == 0 and ACC.nothing or ACC.braking)
 end

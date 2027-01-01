@@ -640,6 +640,7 @@ local function on_tick()
     else
       trip.driver = vehicle.get_driver() and true or false
       if trip.driven then hand_over(trip) end
+      driver.undo_belts(trip)
       if trip.state == "drive" then
         local result, who = driver.drive(trip)
         if result == "arrived" then
