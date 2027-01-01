@@ -3,15 +3,23 @@
 -- to join them with a bend, a straight line and another bend. Where the route is narrow, it also tries
 -- to go through a place to the side, where there may be more space. It keeps the new part if the vehicle
 -- fits and gets there sooner, even if that way is longer. It starts with the whole route and goes on
--- with shorter and shorter parts, so the route always stays one that the vehicle can drive.
+-- with shorter and shorter parts, so the route always stays one that the vehicle can drive. At the end it
+-- tries more ways around the places that are still slow.
 local map = require("map")
 local planner = require("planner")
 local smooth = {}
 
-smooth.VERSION = 2 -- goes up when a save from before can't go on with its work here
+smooth.VERSION = 3 -- goes up when a save from before can't go on with its work here
 local STEP = 0.5 -- tiles between two points of a route
 local ROUNDS = 2
 local SHORTEST = 12 -- points in the shortest part to try
+local SLOW = 0.5 -- a place is slow if the vehicle could go more than twice as fast on this ground
+local SLOW_TIME = 20 -- ticks that a slow place must cost to look at it again
+local SLOW_GAP = 12 -- points between two slow places that count as one
+-- Points before and after a slow place where the new part can start and end.
+local BESIDE = { 2, 6, 10, 15, 21, 28, 36 }
+local WORTH = 20 -- how much work a slow place is worth for each tick that it costs
+local WAYS = 8 -- to set up this many ways takes as long as one step
 local RAIL_TIME, BELT_TIME = 4, 1 -- extra ticks for each point on rails and belts
 local CROSSING = 60 -- extra ticks for a usual way across rails
 local TAU = 2 * math.pi
@@ -64,10 +72,14 @@ end
 function smooth.new(m, shape, physics, route, moving)
   local s = { map = m, shape = shape, physics = physics, route = route, round = 1, at = 1, size = #route - 1,
     version = smooth.VERSION, moving = moving }
-  s.radii = {}
-  for _, v in ipairs({ physics.top, physics.top * 0.5, 0.12 }) do
-    s.radii[#s.radii + 1] = max(radius(physics, v), 2.6)
+  local function radii(speeds)
+    local list = {}
+    for i, v in ipairs(speeds) do list[i] = max(radius(physics, v), 2.6) end
+    return list
   end
+  s.radii = radii({ physics.top, physics.top * 0.5, 0.12 })
+  -- More of them, for the slow places.
+  s.slow_radii = radii({ physics.top, physics.top * 0.5, physics.top * 0.3, physics.top * 0.2, 0.12 })
   for _, p in ipairs(route) do
     p.space = planner.space(m, shape, p.x, p.y, p.a, planner.MARGIN)
     p.time = time_at(s, p)
@@ -170,7 +182,7 @@ local function drive_time(s, i, j, points)
   return time + extra
 end
 
-local ASIDE = { 1.5, 3, 5, 8, 12 } -- how far to the side of the route to look for more space
+local ASIDE = { 0.7, 1.5, 2.5, 3.7, 5, 8, 12 } -- how far to the side of the route to look for more space
 local LONGEST = 320 -- points in the longest part to do that for
 
 -- The shortest way to join two places with this radius.
@@ -191,7 +203,8 @@ local function add_aside(s, list, i, j, top)
   end
   if not slow then return end
   local a = math.atan2(q.x - p.x, p.y - q.y)
-  for _, r in ipairs({ s.radii[1], s.radii[2] }) do
+  for k = 1, s.first and 4 or 2 do
+    local r = s.slow_radii[k]
     for _, d in ipairs(ASIDE) do
       for side = -1, 1, 2 do
         local m = { x = slow.x + cos(a) * d * side, y = slow.y + sin(a) * d * side }
@@ -208,65 +221,112 @@ local function add_aside(s, list, i, j, top)
   end
 end
 
+-- Sets up the part of the route from i to j. False if it can't get much better.
+local function try_part(s, i, j)
+  local route = s.route
+  local n = #route
+  -- The new part is driven forwards, so what it joins must be too. At the start it stands still.
+  local p, q = route[i], route[j]
+  if (p.dir > 0 or i == 1) and q.dir > 0 and j - i > 3 then
+    -- It assumes that the ground on the new part is about as fast as on this one.
+    local time, extra, top = 0, 0, 0
+    for k = i + 1, j - 1 do
+      time, extra, top = time + route[k].time, extra + route[k].extra, top + route[k].ground
+    end
+    top = top / (j - i - 1)
+    local direct = sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)
+    -- A straight part that just crosses rails or belts can't get much better. It would take long to try.
+    local plain = extra < max(CROSSING, time / 3) and time - extra or time
+    if plain > (direct - STEP) / top * 1.01 + 0.5 then
+      local list = {}
+      for _, r in ipairs(s.first and s.slow_radii or s.radii) do
+        join(list, p, p.a, q, q.a, r, time * top)
+        if j == n then join(list, p, p.a, q, math.atan2(q.x - p.x, p.y - q.y), r, time * top) end
+      end
+      -- The bends are slower than the straight line.
+      for _, c in ipairs(list) do
+        local v = min(smooth.limit(s.physics, 1 / c.r, 9, 1), top)
+        c.time = c.l / top + (c.b1 + c.b2) * c.r / v
+      end
+      if j - i <= LONGEST then add_aside(s, list, i, j, top) end
+      table.sort(list, function(a, b)
+        if a.time ~= b.time then return a.time < b.time end
+        if a.r ~= b.r then return a.r < b.r end
+        if a.s1 ~= b.s1 then return a.s1 < b.s1 end
+        if a.length ~= b.length then return a.length < b.length end
+        return a.s2 < b.s2
+      end)
+      s.before = drive_time(s, i, j)
+      s.cost = (j - i + BEFORE + AFTER) / TIMED
+      s.setup = #list / WAYS
+      -- No new part can take less than this around it, so it is too slow if it takes longer than the rest.
+      local around = 0
+      for k = max(i - BEFORE, 1), i do around = around + route[k].time end
+      for k = j, min(j + AFTER, n) do around = around + route[k].time end
+      s.i, s.j, s.time, s.list, s.next = i, j, max(s.before - around, time), list, 1
+      return true
+    end
+  end
+  return false
+end
+
+-- The next slow place at `from` or after it: its first and last point. Nil if there are no more.
+local function slow_place(route, from)
+  local first, last, lost = nil, nil, 0
+  for k = from, #route + 1 do
+    local p = route[k]
+    if last and (not p or k - last > SLOW_GAP) then
+      if lost > SLOW_TIME then return first, last, lost end
+      first, last, lost = nil, nil, 0
+    end
+    if p and p.dir > 0 and p.top < p.ground * SLOW then
+      first, last, lost = first or k, k, lost + STEP / p.top - STEP / p.ground
+    end
+  end
+end
+
+-- The rounds only try parts that start and end at certain points, so they can miss the only way past a slow
+-- place that is fast. This tries more parts around each of these places, but not for longer than the time it
+-- could save is worth. False if all are done.
+local function next_slow(s)
+  while true do
+    if not s.first then
+      local lost
+      s.first, s.last, lost = slow_place(s.route, s.at)
+      if not s.first then return false end
+      s.pair, s.work = 0, lost * WORTH
+    end
+    local n = #s.route
+    while s.pair < #BESIDE * #BESIDE and s.work > 0 do
+      local b, a = floor(s.pair / #BESIDE) + 1, s.pair % #BESIDE + 1
+      s.pair = s.pair + 1
+      -- Close to an end of the route, several of these would be the same part.
+      if (b == 1 or s.first - BESIDE[b - 1] > 1) and (a == 1 or s.last + BESIDE[a - 1] < n)
+        and try_part(s, max(s.first - BESIDE[b], 1), min(s.last + BESIDE[a], n)) then return true end
+    end
+    s.at, s.first = s.last + 1, nil
+  end
+end
+
 -- Sets up the next part of the route to try. False if all are done.
 local function next_part(s)
-  while true do
-    local route = s.route
-    local n = #route
+  while s.round <= ROUNDS do
+    local n = #s.route
     if s.at >= n - 3 then
       s.at = 1
       s.size = floor(min(s.size, n - 1) / 2)
       if s.size < SHORTEST then
         s.round = s.round + 1
         s.size = n - 1
-        if s.round > ROUNDS then return false end
       end
     end
-    local i = s.at
-    local j = min(i + s.size, n)
-    s.at = i + max(floor(s.size / 2), 3)
-    -- The new part is driven forwards, so what it joins must be too. At the start it stands still.
-    local p, q = route[i], route[j]
-    if (p.dir > 0 or i == 1) and q.dir > 0 and j - i > 3 then
-      -- It assumes that the ground on the new part is about as fast as on this one.
-      local time, extra, top = 0, 0, 0
-      for k = i + 1, j - 1 do
-        time, extra, top = time + route[k].time, extra + route[k].extra, top + route[k].ground
-      end
-      top = top / (j - i - 1)
-      local direct = sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)
-      -- A straight part that just crosses rails or belts can't get much better. It would take long to try.
-      local plain = extra < max(CROSSING, time / 3) and time - extra or time
-      if plain > (direct - STEP) / top * 1.01 + 0.5 then
-        local list = {}
-        for _, r in ipairs(s.radii) do
-          join(list, p, p.a, q, q.a, r, time * top)
-          if j == n then join(list, p, p.a, q, math.atan2(q.x - p.x, p.y - q.y), r, time * top) end
-        end
-        -- The bends are slower than the straight line.
-        for _, c in ipairs(list) do
-          local v = min(smooth.limit(s.physics, 1 / c.r, 9, 1), top)
-          c.time = c.l / top + (c.b1 + c.b2) * c.r / v
-        end
-        if j - i <= LONGEST then add_aside(s, list, i, j, top) end
-        table.sort(list, function(a, b)
-          if a.time ~= b.time then return a.time < b.time end
-          if a.r ~= b.r then return a.r < b.r end
-          if a.s1 ~= b.s1 then return a.s1 < b.s1 end
-          if a.length ~= b.length then return a.length < b.length end
-          return a.s2 < b.s2
-        end)
-        s.before = drive_time(s, i, j)
-        s.cost = (j - i + BEFORE + AFTER) / TIMED
-        -- No new part can take less than this around it, so it is too slow if it takes longer than the rest.
-        local around = 0
-        for k = max(i - BEFORE, 1), i do around = around + route[k].time end
-        for k = j, min(j + AFTER, n) do around = around + route[k].time end
-        s.i, s.j, s.time, s.list, s.next = i, j, max(s.before - around, time), list, 1
-        return true
-      end
+    if s.round <= ROUNDS then
+      local i = s.at
+      s.at = i + max(floor(s.size / 2), 3)
+      if try_part(s, i, min(i + s.size, n)) then return true end
     end
   end
+  return next_slow(s)
 end
 
 local ORDER = { 0, 4, 2, 6, 1, 3, 5, 7 } -- looks at every eighth point first, to find obstacles sooner
@@ -275,9 +335,10 @@ local ORDER = { 0, 4, 2, 6, 1, 3, 5, 7 } -- looks at every eighth point first, t
 function smooth.run(s, budget)
   local m, shape = s.map, s.shape
   while budget > 0 do
+    local start = budget
     if not s.list then
       if not next_part(s) then return s.route end
-      budget = budget - 5 - s.cost
+      budget = budget - 5 - s.cost - s.setup
     end
     if not s.points then
       local c = s.list[s.next]
@@ -332,9 +393,16 @@ function smooth.run(s, budget)
               new[1].time = time_at(s, new[1])
             end
             s.route, s.points, s.list = new, nil, nil
+            -- The slow place is another one now, or gone.
+            if s.first then s.at, s.first = s.i, nil end
           end
         end
       end
+    end
+    if s.first then
+      s.work = s.work - start + budget
+      -- Not worth more work. The next slow place is next.
+      if s.work <= 0 then s.list, s.points = nil, nil end
     end
   end
 end

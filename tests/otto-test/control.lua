@@ -439,8 +439,12 @@ local function setup()
       local pos = c.train.position.y - y
       if pos > 20 then c.down = false elseif pos < -20 then c.down = true end
       -- Now and then it stays at one end for a while, so that the car can cross.
-      if math.abs(pos) > 20 and tick % 600 > 300 then c.train.train.speed = 0 return end
-      c.train.train.speed = (c.train.orientation == 0.5) == (c.down ~= false) and 0.3 or -0.3
+      local want = (c.train.orientation == 0.5) == (c.down ~= false) and 0.3 or -0.3
+      if math.abs(pos) > 20 and tick % 600 > 300 then want = 0 end
+      -- It can't get faster than a real one does, because Otto counts on that. It can stop at once.
+      local speed = c.train.train.speed
+      if want ~= 0 and speed * want < 0 then speed = 0 end
+      c.train.train.speed = want == 0 and 0 or math.max(math.min(want, speed + 0.01), speed - 0.01)
     end
     c.finish = function() check(near(c.vehicle, 30, y, 2), c.name .. ": it is at the last one") end
   end)
@@ -715,6 +719,50 @@ local function setup()
       end
     end, { from = { x = 95, y = y }, target = { x = 160, y = y } })
   end
+  -- Trees from a real trip. The path of the game's pathfinder goes around them in tight bends, but there is a fast
+  -- way next to it.
+  local TREES = {
+    ["tree-05"] = {
+      { -14.62, -8.25 }, { -16.5, -6.5 }, { -14.94, -1.88 }, { -12.5, -1.94 }, { -13.88, 3.75 },
+      { -13.25, 4.94 }, { -16.31, 5.31 }, { -15.81, 7.75 }, { -15.56, 8.88 }, { -11.81, 8.62 },
+      { -13.62, 9.81 }, { 13.5, -8.31 }, { -9.81, -4.12 }, { 12, -4.75 }, { -9.69, -2.19 }, { -7.94, -2.56 },
+      { -3.06, 4.19 }, { -9.88, 5.12 }, { -7.25, 6.31 }, { -10.81, 7.44 }, { -4.31, 8.88 }, { -9.38, 10.19 },
+      { 2.25, 9.88 },
+    },
+    ["dead-dry-hairy-tree"] = {
+      { -11.75, 6.12 }, { 6.94, -6.81 }, { 12.88, -3.62 }, { 15.44, -4.75 }, { 11.12, -1.62 }, { 1.75, -1 },
+    },
+    ["dry-hairy-tree"] = {
+      { -6.38, -6 }, { 9.81, -5.69 }, { -3.12, -0.44 }, { -6.69, 4.69 }, { -4.19, 3 },
+    },
+  }
+  local WAY = {
+    { -29.5, -1.5 }, { -27.5, 0.5 }, { -16.5, 0.5 }, { -15.5, 1.5 }, { -11.5, 1.5 }, { -10.5, 0.5 },
+    { -7.5, 0.5 }, { -5.5, -1.5 }, { -5.5, -2.5 }, { -4.5, -3.5 }, { -1.5, -3.5 }, { -0.5, -2.5 },
+    { -0.5, 1.5 }, { 3.5, 1.5 }, { 5.5, -0.5 }, { 7.5, -0.5 }, { 8.5, 0.5 }, { 13.5, 0.5 }, { 15.5, -1.5 },
+    { 19.5, -1.5 }, { 20.5, -0.5 }, { 31.5, -0.5 },
+  }
+  for i, from in ipairs({ 1, 2 }) do
+    local x, y = -380, 440 + i * 40
+    case("a fast way next to trees " .. i, "arrived", function(c)
+      for name, list in pairs(TREES) do
+        for _, at in ipairs(list) do build(name, x + at[1], y + at[2], nil, "neutral") end
+      end
+      local path = {}
+      for k = from, #WAY do path[#path + 1] = { position = { x = x + WAY[k][1], y = y + WAY[k][2] } } end
+      c.slowest = 9
+      c.tick = function()
+        local unit, at = c.vehicle.unit_number, c.vehicle.position.x - x
+        local now = call("progress", unit)
+        if not c.given and now and now.state == "plan" then
+          c.given = true
+          call("paths", unit, path, "found")
+        end
+        if at > -10 and at < 12 then c.slowest = math.min(c.slowest, c.vehicle.speed) end
+      end
+      c.finish = function() check(c.slowest > 0.15, string.format("%s: it stays fast (%.2f)", c.name, c.slowest)) end
+    end, { from = { x = x + WAY[from][1], y = y + WAY[from][2] }, target = { x = x + WAY[#WAY][1], y = y + WAY[#WAY][2] } })
+  end
   -- It starts right in front of a tight bend. With rocket fuel, one tick of full power is already too fast for
   -- it, but one tick of braking stops the car. The other two just have to work too.
   for i, fuel in ipairs({ "coal", "rocket-fuel", "nuclear-fuel" }) do
@@ -931,6 +979,8 @@ script.on_event(defines.events.on_tick, function(e)
       finished = true
       for _, c in ipairs(order) do if not c.done then check(false, c.name .. ": no result") end end
       check(player_done, "all steps with the player are done")
+      local late = call("late")
+      check(late == 0, string.format("no planning is thrown away when it was done in time (%d times)", late))
       check(#damaged == 0, "nothing was damaged" .. (damaged[1] and " (" .. table.concat(damaged, ", ") .. ")" or ""))
       say(ok and "RESULT PASS" or "RESULT FAIL")
     end

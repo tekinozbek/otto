@@ -29,7 +29,17 @@ require("record").saved = function(data) exported = data end
 otto.ended = function(trip, message)
   if trip.vehicle.valid then results[trip.vehicle.unit_number] = message or "ended" end
 end
+-- How often a planned piece came too late, although it took no longer than it may.
+local driver, smooth, began, late = require("driver"), require("smooth"), {}, 0
+local new, extend = smooth.new, driver.extend
+smooth.new = function(m, ...) began[m] = game.tick return new(m, ...) end
+driver.extend = function(trip, ...)
+  local result = extend(trip, ...)
+  if result == "late" and game.tick - began[trip.map] <= 40 then late = late + 1 end
+  return result
+end
 remote.add_interface("otto-test-hook", {
+  late = function() return late end,
   start = function(vehicle, target, near) otto.start(vehicle, target, near or 0) end,
   summon = function(player) otto.summon(game.get_player(player)) end,
   drive_to = function(player, target) otto.drive_to(game.get_player(player), target) end,

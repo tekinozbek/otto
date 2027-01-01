@@ -221,7 +221,9 @@ local function start_smooth(trip, job)
   job.join = nil
   if trip.state == "drive" then
     local route, first = trip.route, trip.ends[#trip.ends] or 1
-    local ready = trip.at + driver.fixed(trip) + math.ceil(math.abs(trip.vehicle.speed) * 2 * SMOOTH_TICKS) + 20
+    -- It can get much faster until this is done, above all when it has just started.
+    local speed = driver.speed_in(trip, SMOOTH_TICKS)
+    local ready = trip.at + driver.fixed(trip, speed) + math.ceil(speed * 2 * SMOOTH_TICKS) + 20
     local i = math.max(#route - OVERLAP * 2, first, ready)
     while route[i] and (route[i].dir < 0 or route[i].stop) do i = i + 1 end
     if i < #route then

@@ -190,10 +190,17 @@ function driver.prepare(trip, route)
   end
 end
 
--- How many route points ahead of the vehicle have to stay as they are, so that it can always brake for
--- what comes after them.
-function driver.fixed(trip)
+-- The speed that the vehicle has at most after this many ticks.
+function driver.speed_in(trip, ticks)
   local physics, speed = trip.physics, abs(trip.vehicle.speed)
+  return max(speed, min(sqrt(speed * speed + physics.power * ticks), physics.top))
+end
+
+-- How many route points ahead of the vehicle have to stay as they are, so that it can always brake for
+-- what comes after them. Without `speed`, this is for the speed that it has now.
+function driver.fixed(trip, speed)
+  local physics = trip.physics
+  speed = speed or abs(trip.vehicle.speed)
   local list = stop_list(physics.brake * 0.7, physics.friction)
   return math.ceil((look_up(list.v, list.d, speed) + LOOK_AHEAD + speed * (MAX_AGE + SPREAD)) * 2) + 2
 end
