@@ -7,7 +7,7 @@ Pick a spot on the ground or the map and Otto will drive you there. Left your ca
 | Action | Default shortcut | What happens |
 | --- | --- | --- |
 | Call your vehicle | Alt+V or the shortcut bar button | Otto brings your car or tank to the spot where you called it. Press again to cancel. |
-| Drive here | Ctrl+Alt+right-click | From the driver's seat, pick a destination on the ground or the map. This replaces your current trip. |
+| Drive here | Ctrl+Alt+right-click | From the driver's seat, pick a destination on the ground or the map. This replaces your current trip. If Otto is already driving, it keeps going while it plans the new route. It stops if that takes longer. |
 | Add a stop | Shift+Ctrl+Alt+right-click | Add a destination at the end of the trip. If you haven't started a trip yet, this starts one. |
 
 Change the shortcuts under **Settings → Controls**.

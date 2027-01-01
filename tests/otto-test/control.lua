@@ -816,6 +816,54 @@ local function setup()
       c.finish = function() check(c.slowest > 0.15, string.format("%s: it stays fast (%.2f)", c.name, c.slowest)) end
     end, { from = { x = x + WAY[from][1], y = y + WAY[from][2] }, target = { x = x + WAY[#WAY][1], y = y + WAY[#WAY][2] } })
   end
+  -- It gets another destination while it drives.
+  for i, d in ipairs({
+    { "farther ahead", 60, 0 }, { "to the side", 10, 90 }, { "behind it", -110, 10 }, { "close in front of it", 12, 0 },
+    { "twice", 20, 80 }, { "where it can't go", 60, 20 }, { "on rails", 40, 60 },
+  }) do
+    local x, y = 250, -560 + i * 130
+    local closed = d[1] == "where it can't go"
+    case("new destination " .. d[1], closed and "no-route" or "arrived", function(c)
+      c.to = { x = x + d[2], y = y + d[3] }
+      if closed then
+        for k = -13, 13 do
+          for _, w in pairs({ { k, -13 }, { k, 13 }, { -13, k }, { 13, k } }) do
+            local at = { c.to.x + w[1], c.to.y + w[2] }
+            if s.can_place_entity({ name = "stone-wall", position = at }) then build("stone-wall", at[1], at[2]) end
+          end
+        end
+      elseif d[1] == "on rails" then
+        for _, rx in pairs({ x + 5, x + 13, x + 21 }) do
+          for k = -24, 24, 2 do build("straight-rail", rx, y + k + 1, north) end
+        end
+      end
+      c.slowest, c.options.own_start = 9, true
+      c.tick = function(tick)
+        c.time = tick
+        local v = c.vehicle
+        -- Most of the others are done by then, so planning doesn't take longer than usual.
+        if tick == 2000 + i * 40 then call("start", v, c.options.target) end
+        if not c.given and v.position.x > x then
+          c.given, c.speed = tick, v.speed
+          call("redirect", v, d[1] == "twice" and { x = x + 90, y = y - 40 } or c.to)
+        elseif d[1] == "twice" and not c.again and c.given and tick > c.given + 25 then
+          c.again = true
+          call("redirect", v, c.to)
+        elseif c.given and not near(v, c.to.x, c.to.y, d[1] == "close in front of it" and 4 or 15) then
+          c.slowest = math.min(c.slowest, math.abs(v.speed))
+          if v.speed == 0 then c.stood = (c.stood or 0) + 1 end
+        end
+      end
+      c.finish = function()
+        local at = c.vehicle.position
+        say(string.format("%s: %d ticks from the new destination on, slowest %.2f, stood %d", c.name, c.time - (c.given or 0), c.slowest, c.stood or 0))
+        if closed then
+          check(c.vehicle.speed == 0 and at.x < x + 90, string.format("%s: it stops on the way (%.1f, %.1f)", c.name, at.x - x, at.y - y))
+        else check(near(c.vehicle, c.to.x, c.to.y, 2), c.name .. ": it is at the new one") end
+        if d[1] == "farther ahead" then check(c.slowest > 0.1, string.format("%s: it drives on (%.2f)", c.name, c.slowest)) end
+      end
+    end, { from = { x = x - 70, y = y }, target = { x = x + 130, y = y } })
+  end
   -- It starts right in front of a tight bend. With rocket fuel, one tick of full power is already too fast for
   -- it, but one tick of braking stops the car. The other two just have to work too.
   for i, fuel in ipairs({ "coal", "rocket-fuel", "nuclear-fuel" }) do
@@ -839,11 +887,149 @@ local function setup()
       end
     end, { fuel = fuel, direction = north, from = { x = 2, y = y - 1.5 }, target = { x = 40, y = y - 5 } })
   end
-  -- More about belts, on a surface of their own. Most of the other cases are done when these start.
+  -- More about new destinations and belts, on a surface of their own. Most of the other cases are done when these start.
   s = game.create_surface("otto-new", { width = 800, height = 1000 })
   s.generate_with_lab_tiles = true
   s.request_to_generate_chunks({ 0, 0 }, 16)
   s.force_generate_chunk_requests()
+  -- It brakes for a wall, and there are only belts in front of that. It must not forget the wall.
+  for i = 1, 6 do
+    local y = -480 + i * 40
+    case("new destination in front of a wall " .. i, "arrived", function(c)
+      for dx = -20, 3 do
+        for dy = -15, 14 do build("express-transport-belt", dx + 0.5, y + dy + 0.5, north) end
+      end
+      c.options.own_start = true
+      c.tick = function(tick)
+        local v = c.vehicle
+        if tick == 2100 + i * 20 then call("start", v, c.options.target) end
+        if not c.built and v.position.x > -55 then
+          c.built = true
+          for k = -4, 4 do build("stone-wall", 4.5, y + k + 0.5) end
+        end
+        local now = c.built and not c.given and call("info", v.unit_number)
+        if not now or not now.wall then return end
+        c.seen = (c.seen or 0) + 1
+        if c.seen < i * 2 then return end
+        c.given = true
+        call("redirect", v, { x = 70, y = y + 3 })
+        local after = call("info", v.unit_number)
+        c.kept = after.n < now.n and (now.wall > after.n or after.wall == now.wall)
+      end
+      c.finish = function() check(c.kept, c.name .. ": it still knows about the wall") end
+    end, { fuel = "nuclear-fuel", from = { x = -80, y = y }, target = { x = 80, y = y } })
+  end
+  -- If the new destination is ahead, it goes a bit further on the old route, so that it can plan without slowing down
+  -- a lot. If it is behind, that would be a detour.
+  for i, d in ipairs({ { "ahead", 380, 20 }, { "a little ahead", -130, 10 }, { "behind", -380, 20 } }) do
+    local y = 220 + i * 60
+    case("another destination " .. d[1], "arrived", function(c)
+      c.options.own_start, c.slowest = true, 9
+      c.tick = function(tick)
+        local v = c.vehicle
+        if tick == 2100 + i * 120 then call("start", v, c.options.target) end
+        if not c.given and v.position.x > -220 then
+          c.given, c.speed = tick, v.speed
+          c.kept = call("redirect", v, { x = d[2], y = y + d[3] })
+          c.at = call("info", v.unit_number).x - v.position.x
+        end
+        if c.given and tick < c.given + 90 then c.slowest = math.min(c.slowest, v.speed) end
+      end
+      c.finish = function()
+        local text = string.format("(%.1f tiles, from %.2f to %.2f)", c.at, c.speed, c.slowest)
+        if i == 1 then
+          check(c.kept and c.at > 80 and c.slowest > c.speed * 0.75, c.name .. ": it goes on without slowing down a lot " .. text)
+        else
+          check(c.kept and c.at < 78, c.name .. ": it doesn't go far on the old route " .. text)
+        end
+      end
+    end, { fuel = "rocket-fuel", from = { x = -380, y = y }, target = { x = 380, y = y } })
+  end
+  -- There are belts everywhere ahead, and the new destination is behind it. It must not drive to their end first.
+  case("new destination on a long way of belts", "arrived", function(c)
+    local y = -180
+    for x = -360, 360 do build("stone-wall", x + 0.5, y - 8.5) build("stone-wall", x + 0.5, y + 8.5) end
+    for k = -8, 7 do build("stone-wall", -359.5, y + k + 0.5) build("stone-wall", 360.5, y + k + 0.5) end
+    for x = -280, 280 do
+      for k = -8, 7 do build("transport-belt", x + 0.5, y + k + 0.5, east) end
+    end
+    c.options.own_start, c.far = true, -999
+    c.tick = function(tick)
+      local v = c.vehicle
+      if tick == 2100 then call("start", v, c.options.target) end
+      if not c.given and v.position.x > -150 then
+        c.given = v.position.x
+        if not call("redirect", v, { x = -340, y = y }) then call("start", v, { x = -340, y = y }) call("clear", v.unit_number) end
+      end
+      c.far = math.max(c.far, v.position.x)
+    end
+    c.finish = function()
+      check(near(c.vehicle, -340, y, 2), c.name .. ": it is at the new one")
+      check(c.far - c.given < 60, string.format("%s: it turns around soon (after %.0f tiles)", c.name, c.far - c.given))
+    end
+  end, { from = { x = -340, y = -180 }, target = { x = 340, y = -180 } })
+  -- The shorter route can't end on rails, also while it waits for a train there, and not on belts if there is a
+  -- better place close to them.
+  for i = 1, 8 do
+    local y, rails = -140 + i * 40, i <= 4
+    case("new destination next to " .. (rails and "rails " or "belts ") .. i, "arrived", function(c)
+      if rails then
+        for k = -14, 14, 2 do build("straight-rail", 25, y + k + 1, north) end
+        c.train = build("locomotive", 25, y - 10, south)
+        c.train.insert({ name = "coal", count = 1 })
+      else
+        for x = 0, 60, 12 do
+          for k = -14, 13 do build("transport-belt", x + 0.5, y + k + 0.5, north) build("transport-belt", x + 1.5, y + k + 0.5, north) end
+        end
+      end
+      c.options.own_start, c.seen = true, 0
+      c.tick = function(tick)
+        local v = c.vehicle
+        if tick == 2100 + i * 20 then call("start", v, c.options.target) end
+        -- It rolls a little all the time, so the car has to wait for it.
+        if rails and c.train.valid then
+          c.train.train.speed = tick % 2 == 0 and 0.02 or -0.02
+          if c.given and tick > c.given + 60 then c.train.destroy() end
+        end
+        if c.given then return end
+        local now = call("info", v.unit_number)
+        if rails and now and now.why == "train" then c.seen = c.seen + 1 end
+        if rails and c.seen < i * 4 or not rails and v.position.x < (i - 4) * 3 then return end
+        c.given = tick
+        call("redirect", v, { x = 60, y = y + 12 })
+        now = call("info", v.unit_number)
+        c.at = now.x - v.position.x
+        c.free = s.count_entities_filtered({ type = rails and "straight-rail" or "transport-belt",
+          area = { { now.x - 1, now.y - 1 }, { now.x + 1, now.y + 1 } } }) == 0
+      end
+      c.finish = function()
+        check(c.free and c.at < 40, string.format("%s: it can stop next to them (%.1f tiles ahead)", c.name, c.at or 0))
+      end
+    end, { from = { x = -60, y = y }, target = { x = 90, y = y } })
+  end
+  -- With roads around, it can look for a faster way. While it only has a short route left, that must not take long.
+  case("new destination near roads", "arrived", function(c)
+    local y, tiles = 220, {}
+    for x = -200, 200 do
+      for k = 0, 7 do tiles[#tiles + 1] = { name = "concrete", position = { x, y + k } } end
+    end
+    s.set_tiles(tiles)
+    c.options.own_start = true
+    c.tick = function(tick)
+      local v = c.vehicle
+      if tick == 2100 then call("start", v, c.options.target) end
+      if not c.given and v.position.x > -100 then
+        c.given = true
+        call("redirect", v, { x = 100, y = y + 30 })
+      elseif c.given and not c.places then
+        local now = call("info", v.unit_number)
+        c.places = now and now.places
+      end
+    end
+    c.finish = function()
+      check(c.places and c.places < 10, string.format("%s: it doesn't search for long (%d)", c.name, c.places or 0))
+    end
+  end, { from = { x = -180, y = 224 }, target = { x = 180, y = 224 } })
   -- Belts are built under it while it stands and plans, or there are belts in all directions under it.
   for i, mixed in ipairs({ false, false, false, true, true }) do
     local x, y = -300 + i * 100, 300
@@ -1013,6 +1199,15 @@ local function player_steps(tick)
     c.phase = 11
     local saved = call("exported")
     check(saved and not saved.called and saved.driven > 0 and saved.last == "end", "a new driver can save the trip")
+    -- Another destination while it drives: it is still the same trip.
+    call("clear", c.vehicle.unit_number)
+    local before = c.vehicle.speed
+    call("drive_to", p.index, { x = 150, y = c.y - 300 })
+    call("drive_to", p.index, { x = 150, y = c.y - 5 })
+    local now = call("progress", c.vehicle.unit_number)
+    check(before > 0.05 and not call("result", c.vehicle.unit_number) and now.state == "drive" and now.stops == 1,
+      string.format("the player picks another destination, and it drives on (%.2f)", before))
+    check(call("said", p.index) == "planning", "the player gets a message about the new destination")
     -- It saves this one while it still gets longer.
     call("add_stop", c.vehicle.unit_number, { x = 300, y = c.y })
     call("export", p.index)
@@ -1024,6 +1219,7 @@ local function player_steps(tick)
     check(now and now.circles == 2, "a stop that it has passed is not drawn any more")
     local saved = call("exported")
     check(saved and saved.covered, "the file has the ground under all of the trip")
+    check(call("has_ground", 150, c.y - 300), "the file has the ground at a destination that it never planned a way to")
     c.vehicle.set_driver(nil)
     check(c.vehicle.get_passenger() ~= nil, "the passenger is still in the car")
     call("clear", c.vehicle.unit_number)

@@ -15,6 +15,10 @@ local MAX_AGE = 4 -- ticks before the ground ahead is read again. With more, it 
 local SPREAD = 6 -- each point ahead is checked once in this many ticks
 -- Speed a locomotive on its own gains each tick (tiles per tick), more than it can with nuclear fuel.
 local TRAIN_ACCELERATION = 0.015
+local FARTHER = 20 -- tiles that it drives on to find a better place to stop, when it gets a new destination
+-- If the new destination is ahead, it also drives on for about this many ticks, to have time to plan before it has to
+-- brake. That is at most this part of the distance that it gets closer to it.
+local PLAN_TICKS, PLAN_PART = 30, 0.3
 local PERSON_SIZE, TOUCHING = 0.25, 0.08
 local PATIENCE = 300 -- ticks to wait for something that moves before looking for a way around it
 local TRAIN_PATIENCE = 3600
@@ -216,13 +220,45 @@ function driver.extend(trip, more, from)
   if from < #route then
     if from < trip.at + driver.fixed(trip) then return "late" end
     for i = #route, from + 1, -1 do route[i] = nil end
-    trip.wall, trip.look = nil, nil
+    if trip.wall and trip.wall > from then trip.wall = nil end
+    trip.look = nil
   end
   trip.no_park = nil
   for i = 2, #more do route[#route + 1] = more[i] end
   add_limits(trip, from + 1)
   trip.still = 0
   return true
+end
+
+-- `to` is a new place to go to. Ends the route at a place ahead where the vehicle can stop, so that the way there can
+-- start from it. That is about as far as it would get if it just braked, or a bit further if `to` is ahead too. If the
+-- way is planned before it gets there, it drives on without stopping. It doesn't like to stop on belts, but that is
+-- better than to drive far the wrong way. Returns where the route ends now, or nil if there is no place close enough.
+function driver.shorten(trip, to)
+  local m, shape, physics, route = trip.map, trip.shape, trip.physics, trip.route
+  local speed = abs(trip.vehicle.speed)
+  local stop = stopping_distance(physics, speed) + 0.5
+  local i = min(trip.at + math.ceil(stop * 2), #route)
+  local p, before = route[i], route[max(i - 4, 1)]
+  local dx, dy = p.x - before.x, p.y - before.y
+  local ahead = ((to.x - p.x) * dx + (to.y - p.y) * dy) / max(sqrt(dx * dx + dy * dy), 0.01)
+  stop = stop + max(min(speed * PLAN_TICKS, ahead * PLAN_PART), 0)
+  local first = trip.at + math.ceil(stop * 2)
+  first = max(first, (trip.crossing or 0) + 1)
+  if first >= #route then return #route end
+  local best
+  for i = first, min(first + FARTHER * 2, #route) do
+    local p = route[i]
+    if i == #route or planner.can_park(m, shape, p.x, p.y) then best = i break end
+    if not best and not p.rail and not p.gate then best = i end
+  end
+  if not best or best == #route then return best end
+  for k = #route, best + 1, -1 do route[k] = nil end
+  -- It may be braking for a wall. Finding that again would take some ticks.
+  if trip.wall and trip.wall > best then trip.wall = nil end
+  trip.look, trip.no_park = nil, nil
+  add_limits(trip, best)
+  return best
 end
 
 local STATE = defines.train_state

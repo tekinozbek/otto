@@ -162,6 +162,10 @@ local function chunks_of(r)
   end
   add(r.from[1], r.from[2])
   add(r.to[1], r.to[2])
+  -- The stops that were added, and new destinations.
+  for _, entry in ipairs(r.log) do
+    if type(entry[3]) == "table" then add(entry[3][1], entry[3][2]) end
+  end
   for _, guide in ipairs(r.guides) do add_all(guide.points, 1, 8) end
   for _, route in ipairs(r.routes) do add_all(route.points, 1, FIELDS * 8) end
   add_all(r.driven, 2, 6)

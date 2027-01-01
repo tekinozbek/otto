@@ -314,7 +314,8 @@ local function use_path(trip, job, path)
     and faster.has_roads(trip.map, from, goal) then
     job.compared, job.short = true, path
     driver.update_power(trip.physics, trip.vehicle)
-    job.faster = faster.new(trip.map, trip.shape, trip.physics, from, goal, path, trip.state == "drive")
+    -- It has more time for this while it still drives to the stop before. After a new destination, there is none.
+    job.faster = faster.new(trip.map, trip.shape, trip.physics, from, goal, path, trip.state == "drive" and #trip.ends > 0)
     job.state = "faster"
   else
     follow(trip, job, path)
@@ -734,12 +735,30 @@ function otto.summon(player)
   tell(trip, "planning-call")
 end
 
+-- Goes to another place instead, and drives on while it plans the way. Returns false if it has to start a new
+-- trip for that, because it stands still, or because there is no good place to stop ahead.
+function otto.redirect(trip, position)
+  if trip.state ~= "drive" or trip.vehicle.speed == 0 then return false end
+  local last = #trip.route
+  local from = driver.shorten(trip, position)
+  if not from then return false end
+  record.log(trip, "new", { position.x, position.y })
+  trip.stops, trip.ends = { { x = position.x, y = position.y } }, {}
+  trip.target, trip.near, trip.replans = trip.stops[1], 0, 0
+  trip.job, trip.place, trip.nearest, trip.failed, trip.told = nil, nil, nil, nil, nil
+  if from < last then record.route(trip, from) end
+  show.route(trip)
+  return true
+end
+
 function otto.drive_to(player, position)
   local vehicle = driven_by(player)
   if not vehicle then return say(player, "not-driving") end
   if player.surface ~= vehicle.surface then return say(player, "other-surface") end
   if not has_fuel(vehicle) then return say(player, "no-fuel", vehicle) end
-  tell(otto.start(vehicle, position, 0, player), "planning")
+  local trip = storage.trips[vehicle.unit_number]
+  if not (trip and otto.redirect(trip, position)) then trip = otto.start(vehicle, position, 0, player) end
+  tell(trip, "planning")
 end
 
 -- Adds a stop to the end of a trip. The way there is planned while the vehicle drives.

@@ -42,6 +42,14 @@ end
 remote.add_interface("otto-test-hook", {
   late = function() return late end,
   start = function(vehicle, target, near) otto.start(vehicle, target, near or 0) end,
+  -- Where it is on its route, the wall it brakes for, and where the route ends.
+  info = function(unit)
+    local trip = storage.trips[unit]
+    if not trip then return end
+    local route, job = trip.route, trip.job
+    return { why = trip.why, wall = trip.wall, n = route and #route, x = route and route[#route].x, y = route and route[#route].y,
+      places = job and job.faster and job.faster.places }
+  end,
   -- As if belts had pushed this vehicle away from a place that is dx, dy from here. Returns how far it is put back.
   -- With `wall`, one has been built there since the map was read.
   undo = function(vehicle, dx, dy, wall)
@@ -54,6 +62,9 @@ remote.add_interface("otto-test-hook", {
     driver.undo_belts(trip)
     local q = vehicle.position
     return q.x - p.x, q.y - p.y
+  end,
+  redirect = function(vehicle, target)
+    return otto.redirect(storage.trips[vehicle.unit_number], target)
   end,
   summon = function(player) otto.summon(game.get_player(player)) end,
   drive_to = function(player, target) otto.drive_to(game.get_player(player), target) end,
@@ -97,6 +108,13 @@ remote.add_interface("otto-test-hook", {
       end
     end
     return { called = r.called, driven = #r.driven, routes = #r.routes, chunks = #r.ground.chunks, covered = covered, last = r.log[#r.log][2] }
+  end,
+  -- If the last file has the ground at this place.
+  has_ground = function(x, y)
+    for _, chunk in pairs(exported and exported.ground.chunks or {}) do
+      if chunk.x == math.floor(x / 32) and chunk.y == math.floor(y / 32) then return true end
+    end
+    return false
   end,
   -- Only the mod itself can change its settings.
   show_path = function(player, on) settings.get_player_settings(player)["otto-show-path"] = { value = on } end,
