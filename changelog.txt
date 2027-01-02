@@ -1,4 +1,19 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.5
+Date: 2027-01-01
+  Changes:
+    - Belts don't push a vehicle during a trip. You can also start a trip on a fast belt now.
+    - If you pick a new destination during a trip, Otto keeps driving while it plans the new route. It stops
+      if that takes longer.
+    - Otto finds faster ways around trees. Some trips take a little longer to plan.
+  Bugfixes:
+    - Fixed that Otto planned a new route again and again when belts moved the vehicle.
+    - Fixed that vehicles with strong fuel stopped and started all the time in tight bends.
+    - Fixed that a vehicle you called could stop on belts if someone was in the way.
+    - Fixed that Otto sometimes planned the next part of a route too late and had to start again.
+    - Fixed that Otto could forget a wall it was braking for when the next part of the route was ready.
+    - Fixed that /otto-export left out the ground around stops you had added.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.4
 Date: 2026-12-31
   Changes:
